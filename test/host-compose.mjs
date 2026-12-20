@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict';
+import { mkdir, realpath, symlink, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { bundleDir, withHost } from './host-test-support.mjs';
+
+const bundle = '@local/dsh-toolbox';
+const mode = 'toolbox-work';
+const defaultMode = 'standard';
+const addedId = `preset-${mode}`;
+const controls = ['toolbox_search', 'toolbox_use'];
+
+await withHost('host-compose', async ({ ctx, home, profileDir, anchor, load, mount }) => {
+  const profileAnchor = join(profileDir, 'package.json');
+  const baseUrl = pathToFileURL(profileAnchor).href;
+  const stock = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'];
+  const layers = [...stock, bundle];
+  const link = join(profileDir, 'node_modules', bundle);
+  await mkdir(dirname(link), { recursive: true });
+  await symlink(bundleDir, link, process.platform === 'win32' ? 'junction' : 'dir');
+  await writeFile(profileAnchor, JSON.stringify({
+    name: 'dsh-profile-toolbox-smoke', private: true,
+    dependencies: { [bundle]: `file:${bundleDir}` },
+    dsh: { profile: { bundles: layers } },
+  }), { flag: 'wx' });
+
+  const { composeEntries, createRuntimeResolution, loadProfileDirectory, PluginPackages, prepareProfileEntries } = load('dsh-app-boot');
+  const { stringifyEntryYaml } = load('cordis-plugin-include');
+  const { createScope } = load('dsh-scope');
+  const profile = loadProfileDirectory(process.env.DSH_PROFILE, profileDir, anchor);
+  assert.deepEqual(profile.skippedBundles, []);
+  assert.deepEqual(profile.layers.map(layer => layer.packageName), layers);
+
+  const patches = profile.layers.map(layer => layer.patches);
+  const baseline = composeEntries(patches.slice(0, stock.length));
+  const combined = composeEntries(patches);
+  const sameRows = combined.filter(row => row.id !== addedId);
+  assert.equal(combined.length, baseline.length + 1);
+  assert.equal(stringifyEntryYaml(sameRows), stringifyEntryYaml(baseline), 'all stock rows must remain unchanged');
+  const row = id => {
+    const found = combined.find(entry => entry.id === id);
+    assert.ok(found, `Missing entry ${id}`);
+    return found;
+  };
+  const registry = row('agent-preset-registry');
+  const standard = row(`preset-${defaultMode}`);
+  const toolbox = row(addedId);
+  assert.equal(registry.config.default, defaultMode);
+
+  ctx.baseUrl = baseUrl;
+  const resolution = await createRuntimeResolution({ installAnchor: anchor, profile, home });
+  await ctx.plugin(PluginPackages, { resolution });
+  await mount([['cordis-plugin-loader', { baseUrl }]]);
+  const group = load('cordis-plugin-group');
+  ctx.loader.builtins.group = group.default ?? group;
+
+  const pkg = ctx.pluginPackages.packageOf(bundle, baseUrl);
+  assert.equal(await realpath(pkg.dir), await realpath(bundleDir));
+  const meta = ctx.pluginPackages.metaOf(bundle, baseUrl);
+  assert.equal(meta?.error, undefined);
+  assert.deepEqual({ en: meta?.title?.en, zh: meta?.title?.zh }, { en: 'On-demand toolbox', zh: '按需工具箱' });
+  assert.ok(meta?.description?.en && meta?.description?.zh);
+  assert.match(meta?.icon ?? '', /^data:image\/svg\+xml;base64,[a-z\d+/=]+$/iu);
+
+  // Only the services used by these presets, not the full Web profile. No
+  // server, credentials, connector, provider, or existing user profile.
+  await mount([
+    'dsh-session-data-persisted', 'dsh-session-store', 'dsh-session-projection',
+    'dsh-agent', 'dsh-llm', 'dsh-system-prompt', 'dsh-tools', 'dsh-tool-registry-native',
+    ['dsh-working-directory', { defaultDirectory: home }], 'dsh-sandbox-policy',
+    ['dsh-fs-local', { cwd: home }], 'dsh-skill', 'dsh-user-questions', 'dsh-subprocess-local',
+    'dsh-sandbox-local', 'dsh-pwsh-sandbox', 'dsh-shell-env', 'dsh-jobs-local', 'dsh-commands',
+    'dsh-goal', 'dsh-web', 'dsh-cordis-host-runner', 'dsh-token-meter', 'dsh-subagent',
+    'dsh-subagent-spawn-in-process', 'dsh-subagent-fork-in-process', 'dsh-ptc-runtime-node',
+  ]);
+
+  const addEntries = async entries => {
+    for (const entry of prepareProfileEntries(ctx, entries, baseUrl)) await ctx.loader.create(entry);
+    await ctx.loader.await();
+  };
+  const visible = async (expected, requested) => {
+    const key = { session: {} };
+    const scope = createScope(ctx, key);
+    try {
+      assert.equal((await ctx.agentPresets.mount(scope.ctx, requested)).id, expected);
+      assert.deepEqual(ctx.agentPresets.inspectCompositions(scope.ctx)[0]?.leakedServices, []);
+      return ctx.tools.getAll(key).map(definition => definition.name).sort();
+    } finally { await scope.dispose(); }
+  };
+
+  await addEntries([registry, standard]);
+  const before = await visible(defaultMode);
+  await addEntries([toolbox]);
+  const { presets } = await ctx.agentPresets.remoteExportList();
+  assert.deepEqual(presets.filter(entry => entry.isDefault).map(entry => entry.id), [defaultMode]);
+  const listed = presets.find(entry => entry.id === mode);
+  assert.ok(listed);
+  assert.equal(listed.isDefault, false);
+  assert.equal(listed.broken, undefined);
+
+  const after = await visible(defaultMode);
+  const toolboxTools = await visible(mode, mode);
+  assert.deepEqual(after, before);
+  assert.ok(after.includes('read') && after.includes('glob'));
+  assert.ok(toolboxTools.includes('read') && !toolboxTools.includes('glob'));
+  for (const name of controls) {
+    assert.ok(!ctx.tools.get(name) && !after.includes(name) && toolboxTools.includes(name));
+  }
+  assert.ok(!ctx.get('webServer'));
+  return `${baseline.length} stock rows unchanged; ${mode} mounted without changing the default; en/zh metadata and icon resolved`;
+});

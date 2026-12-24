@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2
+
+- Support DSH `0.3.0-rc.5` and `0.4.0-alpha.1` alongside the previously supported `0.3.0-rc.3` and `0.3.0-rc.4`.
+- Keep workflow available on 0.3 and omit its removed plugins on 0.4. The default preset, native checkout behavior, and tool permissions are unchanged.
+
 ## 0.1.1
 
 - First public release. Adds an opt-in On-demand toolbox session preset without changing the Standard preset or existing sessions.

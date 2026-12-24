@@ -6,7 +6,7 @@ An opt-in session mode for [DeepSeek Harness (DSH)](https://github.com/deepseek-
 
 ## Install
 
-Check About in DSH Desktop or run `dsh --version`. This release declares support only for **DSH `0.3.0-rc.3` and `0.3.0-rc.4`**. Preset composition and tool dispatch were tested on the official npm runtime for `rc.3` and the Windows Desktop runtime for `rc.4`. It does not claim support for `0.2.x`, `rc.2`, or untested newer releases. No build step or Meeting Table installation is required.
+Check About in DSH Desktop or run `dsh --version`. This release supports **DSH `0.3.0-rc.3`, `0.3.0-rc.4`, `0.3.0-rc.5`, and `0.4.0-alpha.1`**. Preset composition and native tool checkout were re-tested on Windows Desktop `rc.5` and `alpha.1`. `workflow` remains available for checkout on 0.3; the preset leaves out the two removed workflow plugins on 0.4. Untested later versions are not included. No build step or Meeting Table installation is required.
 
 ### DSH Desktop
 
@@ -24,7 +24,7 @@ $dsh = Join-Path $env:LOCALAPPDATA 'Programs/DeepSeek Harness/resources/runtime/
 & $dsh plugin --profile desktop add 'git+https://github.com/Shinki-DQ/dsh-toolbox.git#semver:*'
 ```
 
-This follows stable Git tags; it does not choose a tag based on your DSH version. Check the [release notes](https://github.com/Shinki-DQ/dsh-toolbox/releases/latest) before updating. To pin this release, use `#v0.1.1` instead of `#semver:*`. For a tag-tracking installation, quit DSH and run:
+This follows stable Git tags; it does not choose a tag based on your DSH version. Check the [release notes](https://github.com/Shinki-DQ/dsh-toolbox/releases/latest) before updating. To pin this release, use `#v0.1.2` instead of `#semver:*`. For a tag-tracking installation, quit DSH and run:
 
 ```powershell
 & $dsh plugin --profile desktop update '@local/dsh-toolbox'

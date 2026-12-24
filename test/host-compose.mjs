@@ -90,7 +90,18 @@ await withHost('host-compose', async ({ ctx, home, profileDir, anchor, load, mou
 
   await addEntries([registry, standard]);
   const before = await visible(defaultMode);
-  await addEntries([toolbox]);
+  // Pin only this optional tool in the test fixture so a missing provider is
+  // observable without dispatching a workflow. The shipped preset leaves it on demand.
+  const toolboxWithWorkflowProbe = {
+    ...toolbox,
+    config: {
+      ...toolbox.config,
+      plugins: toolbox.config.plugins.map(row => row.id === 'toolbox'
+        ? { ...row, config: { ...row.config, always: ['workflow'] } }
+        : row),
+    },
+  };
+  await addEntries([toolboxWithWorkflowProbe]);
   const { presets } = await ctx.agentPresets.remoteExportList();
   assert.deepEqual(presets.filter(entry => entry.isDefault).map(entry => entry.id), [defaultMode]);
   const listed = presets.find(entry => entry.id === mode);
@@ -103,9 +114,10 @@ await withHost('host-compose', async ({ ctx, home, profileDir, anchor, load, mou
   assert.deepEqual(after, before);
   assert.ok(after.includes('read') && after.includes('glob'));
   assert.ok(toolboxTools.includes('read') && !toolboxTools.includes('glob'));
+  assert.equal(toolboxTools.includes('workflow'), after.includes('workflow'), 'legacy workflow is kept exactly when the stock host exposes it');
   for (const name of controls) {
     assert.ok(!ctx.tools.get(name) && !after.includes(name) && toolboxTools.includes(name));
   }
   assert.ok(!ctx.get('webServer'));
-  return `${baseline.length} stock rows unchanged; ${mode} mounted without changing the default; en/zh metadata and icon resolved`;
+  return `${baseline.length} stock rows unchanged; ${mode} mounted without changing the default; ${toolboxTools.includes('workflow') ? 'legacy workflow kept' : 'no legacy workflow'}; en/zh metadata and icon resolved`;
 });

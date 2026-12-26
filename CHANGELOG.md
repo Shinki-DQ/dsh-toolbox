@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.4
+
+- Support DSH `0.4.0-rc.1` without dropping previous versions. Native tool lookup, checkout, and return are unchanged, as are the default preset and permissions.
+
 ## 0.1.3
 
 - Add DSH `0.4.0-alpha.2` support without dropping previous versions. Re-tested preset composition and native lookup, checkout, and return; no change to default mode or tool permissions.

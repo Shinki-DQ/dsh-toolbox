@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.3
+
+- Add DSH `0.4.0-alpha.2` support without dropping previous versions. Re-tested preset composition and native lookup, checkout, and return; no change to default mode or tool permissions.
+
 ## 0.1.2
 
 - Support DSH `0.3.0-rc.5` and `0.4.0-alpha.1` alongside the previously supported `0.3.0-rc.3` and `0.3.0-rc.4`.

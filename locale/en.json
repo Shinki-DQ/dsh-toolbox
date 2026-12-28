@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "On-demand toolbox",
-    "description": "In a new session, select 按需工具箱 / Toolbox from the composer mode menu. The assistant finds and borrows existing tools as needed. This can add steps but does not change tool permissions or the default mode."
+    "description": "Before the first message, choose Toolbox for temporary use or Task work to reuse tools across follow-ups in the composer mode menu. Discovery can add steps. Permissions and the default mode stay unchanged."
   }
 }

@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 export const PREPARE_MS = 30 * 60 * 1_000;
 const MAX_BORROWED = 8;
 const MAX_PREPARED = 3;
@@ -14,16 +16,28 @@ export function uniqueDefinitions(definitions) {
   return current;
 }
 
-export function createSelections({ turnOf, now = Date.now }) {
+export function createSelections({ turnOf, now = Date.now, taskIdleMs = PREPARE_MS, maxTaskTools = 8 }) {
   const byAgent = new WeakMap();
+
+  // A work set belongs to one agent. Only a new acquisition or a successful
+  // use of a member renews it. A late completion cannot revive an expired set.
+  function touch(agent, definition) {
+    const task = byAgent.get(agent)?.task;
+    if (!task || task.tools.get(definition.name) !== definition || turnOf(agent) == null) return false;
+    const time = now();
+    if (task.until <= time) return false;
+    task.until = time + taskIdleMs;
+    return true;
+  }
 
   function view(agent) {
     const state = agent?.session ? byAgent.get(agent) : undefined;
     if (!state) return () => undefined;
-    const turn = turnOf(agent);
-    if (turn == null) return () => undefined;
-    const time = now();
     return name => {
+      const turn = turnOf(agent);
+      if (turn == null) return undefined;
+      const time = now();
+      if (state.task?.until > time && state.task.tools.has(name)) return state.task.tools.get(name);
       const borrowed = state.turn === turn ? state.borrowed.get(name) : undefined;
       const tag = state.prepared.get(name);
       return borrowed ?? (tag && tag.until > time ? tag.definition : undefined);
@@ -43,22 +57,38 @@ export function createSelections({ turnOf, now = Date.now }) {
     for (const [name, tag] of state.prepared) {
       if (tag.until <= time || current.get(name) !== tag.definition) state.prepared.delete(name);
     }
+    if (state.task?.until <= time) state.task = undefined;
+    if (state.task) {
+      for (const [name, definition] of state.task.tools) {
+        if (current.get(name) !== definition) state.task.tools.delete(name);
+      }
+      if (!state.task.tools.size) state.task = undefined;
+    }
     const changed = [];
     const unavailable = [];
     const atCapacity = [];
     if (action === 'return') {
-      const returning = new Set(names ?? [...state.borrowed.keys(), ...state.prepared.keys()]);
+      const returning = new Set(names ?? [...state.borrowed.keys(), ...state.prepared.keys(), ...(state.task?.tools.keys() ?? [])]);
       for (const name of returning) {
         const wasBorrowed = state.borrowed.delete(name);
         const wasPrepared = state.prepared.delete(name);
-        if (wasBorrowed || wasPrepared) changed.push(name);
+        const wasRetained = state.task?.tools.delete(name);
+        if (wasBorrowed || wasPrepared || wasRetained) changed.push(name);
       }
-    } else if (action === 'borrow' || action === 'prepare') {
+      if (state.task && !state.task.tools.size) state.task = undefined;
+    } else if (action === 'borrow' || action === 'prepare' || action === 'keep') {
       for (const name of new Set(names)) {
         const definition = current.get(name);
         if (!definition) { unavailable.push(name); continue; }
-        if (isReady(name)) continue;
-        if (action === 'borrow') {
+        if (isReady(name) || state.task?.tools.has(name)) continue;
+        if (action === 'keep') {
+          if (state.task?.tools.size >= maxTaskTools) { atCapacity.push(name); continue; }
+          state.task ??= { id: randomUUID(), tools: new Map() };
+          state.task.tools.set(name, definition);
+          state.task.until = time + taskIdleMs;
+          state.borrowed.delete(name);
+          state.prepared.delete(name);
+        } else if (action === 'borrow') {
           if (state.borrowed.has(name) || state.prepared.has(name)) continue;
           if (state.borrowed.size >= MAX_BORROWED) { atCapacity.push(name); continue; }
           state.borrowed.set(name, definition);
@@ -70,17 +100,19 @@ export function createSelections({ turnOf, now = Date.now }) {
         changed.push(name);
       }
     }
-    if (state.borrowed.size || state.prepared.size) byAgent.set(agent, state);
+    if (state.borrowed.size || state.prepared.size || state.task) byAgent.set(agent, state);
     else byAgent.delete(agent);
     return {
       ready: [...current].filter(([name, definition]) => definition && isReady(name)).map(([name]) => name),
       borrowed: [...state.borrowed.keys()],
       prepared: [...state.prepared].map(([name, tag]) => ({ name, expiresInSec: Math.ceil((tag.until - time) / 1000) })),
+      ...(state.task && { task: { id: state.task.id, names: [...state.task.tools.keys()],
+        expiresInSec: Math.ceil((state.task.until - time) / 1000) } }),
       changed,
       unavailable,
       atCapacity,
     };
   }
 
-  return { view, update };
+  return { view, update, touch };
 }

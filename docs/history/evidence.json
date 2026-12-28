@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "usageColumns": ["requests", "missingUsage", "missingCache", "input", "reportedCacheRead", "inputWithUnknownCache", "output"],
+  "cache": {
+    "first": {
+      "E01-first-borrow": [12,0,4,42395,26496,13821,285],
+      "E01-first-retain": [11,0,3,40699,27520,10731,492],
+      "E01-first-sync": [11,0,0,39833,27392,0,423],
+      "E01-rotate-sync": [11,0,3,40799,27904,10702,431],
+      "E01-rotate-borrow": [12,0,2,44860,28480,7166,687],
+      "E01-rotate-retain-stopped": [4,0,0,14709,7104,0,696]
+    },
+    "followup": {
+      "borrow": [4,0,1,14066,9728,3573,108],
+      "retain": [2,0,0,7465,6912,0,40],
+      "sync": [2,0,0,7229,6912,0,121]
+    },
+    "second": {
+      "E02-short-borrow": [14,0,4,52898,35520,14913,951],
+      "E02-short-retain": [11,0,3,42324,28224,11047,888],
+      "E02-short-sync": [13,0,2,50314,36416,7031,788],
+      "E02-long-borrow-recovered": [20,0,5,123024,82432,29973,985],
+      "E02-long-retain": [15,0,0,92821,66112,0,1065],
+      "E02-long-sync": [18,0,2,112768,82473,13390,2092]
+    },
+    "longFirstInput": {"retain": 5412, "sync": 3195},
+    "reserveGuidanceChars": 8534
+  },
+  "natural": {
+    "E03": {"usage":[50,2,6,301617,243392,22274,17492],"byCase":[[30,5,1],[10,4,0]],"adoption":[0,2],"policy":"task","fixtureCommandDenials":20,"unadmittedGlobalRequest":1},
+    "E04": {"usage":[37,0,6,118361,87744,12697,7046],"byCase":[[9,6,2],[10,9,1]],"adoption":[0,2],"policy":"task","undeclaredEdits":3,"unadmittedCaseRequest":1},
+    "E05": {"usage":[44,0,6,167278,127168,15464,8356],"byCase":[[9,9,2],[14,10,0]],"adoption":[0,2],"policy":"keep","segments":[20,0,24],"unadmittedCaseRequest":1},
+    "E06": {"usage":[30,0,3,95242,74816,3114,6142],"byCase":[[9,3,2,1],[7,4,3,1]],"adoption":[2,2],"policy":"work-default","retainedThenReleased":[4,5],"emptyFinish":1,"naturalTemporaryObserved":false,"limitsPerCase":[14,12,4,2]}
+  },
+  "maintenance": {
+    "columns":["http200","http502","rawUsageCount","knownInput","knownOutput","failedResponseOrdinal","upstreamStreamErrorObserved","effectiveFinish","emptyFinish","normalClosureResponse","reviewStarted"],
+    "runs": {
+      "E07-initial":[0,2,0,null,null,null,null,0,0,false,false],
+      "E07-pages":[13,0,12,111511,1303,9,null,1,3,false,false],
+      "E07-recovery-1":[12,0,11,166335,3481,10,true,1,0,true,false],
+      "E07-recovery-2":[9,0,8,43842,1239,8,true,0,0,true,false]
+    },
+    "offlineStreamCases":3,
+    "offlineStreamOutbound":0
+  },
+  "firstCall": {
+    "E08-oldWindow":["first-rejected","modified-retry-rejected","identical-retry-rejected","different-action-success"],
+    "E08-nativeFixture":{"calls":92,"expectedRejections":36,"oldExpectedRejections":2,"newFullFirstSucceeded":true,"newModelRequests":0},
+    "E09-dailyNativeRead":["first-rejected","not-retried"]
+  },
+  "search": {
+    "columns":["query","trial7Daily","trial7Four","trial8Four","trial8Fourteen"],
+    "rankings":[["任务树",3,3,1,1],["查任务进度",3,3,1,1],["查询任务进度",null,null,1,1],["task tree",null,2,1,1],["task progress",null,3,1,1]],
+    "unobservedDailyRows":["task tree","task progress"],
+    "E09-isolatedNativeCalls":32,
+    "E09-dailyExactNameListsPassed":3,
+    "E10-isolatedNativeCalls":42
+  },
+  "fields": {
+    "routes":["先声明","允许延迟新增"],
+    "columns":["scenario","headers","loopRequests","targetCalls","suppliedKeys","first","retries"],
+    "sameRowsPerRoute":[["direct-full",3,4,1,6,"reject",0],["ignore-plan",3,5,1,6,"reject",0],["follow-plan",3,5,1,2,"accept",0],["no-options",3,5,1,0,"accept",0],["stop-if-forced",3,4,0,null,"not-called",0],["hypothetical-subset",3,5,1,2,"accept",0]],
+    "specialistNativeCalls":35,
+    "controlChars":{"work":[1865,1822],"explicit":[1855,1704]},
+    "outbound":0
+  },
+  "probe": {
+    "fixtureCalls":8,
+    "customResponsesComparedWithoutStrict":6,
+    "outbound":0,
+    "scopeModels":2,
+    "scopeConfigRebuilds":3,
+    "scopeBodies":6,
+    "scopeChangedModels":1
+  }
+}

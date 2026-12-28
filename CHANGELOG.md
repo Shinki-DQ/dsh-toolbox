@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0
+
+- Add an opt-in **任务工作 / Task work** preset with bounded per-agent retention, temporary loans, status, named return and finish. Keep the original **按需工具箱 / Toolbox** preset and its four actions. No new default, automatic migration or permissions.
+- Search the current catalog by mixed names or intent. Improve task-tree and progress ranking under competition. Offer bounded required-key hints and non-retrying feedback on repeated native argument errors.
+- Publish the experiment history, negative results, sanitized Responses comparisons, offline checks and a separate opt-in network probe in the source tree. No model settings, network probes, field preflight or prompt synchronization in the bundle.
+
 ## 0.1.4
 
 - Support DSH `0.4.0-rc.1` without dropping previous versions. Native tool lookup, checkout, and return are unchanged, as are the default preset and permissions.

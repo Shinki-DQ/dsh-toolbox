@@ -3,11 +3,14 @@ import { mkdir, realpath, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { bundleDir, withHost } from './host-test-support.mjs';
+import { checkWork } from './check-work.mjs';
 
 const bundle = '@local/dsh-toolbox';
 const mode = 'toolbox-work';
 const defaultMode = 'standard';
 const addedId = `preset-${mode}`;
+const taskMode = 'toolbox-task';
+const taskId = `preset-${taskMode}`;
 const controls = ['toolbox_search', 'toolbox_use'];
 
 await withHost('host-compose', async ({ ctx, home, profileDir, anchor, load, mount }) => {
@@ -26,7 +29,8 @@ await withHost('host-compose', async ({ ctx, home, profileDir, anchor, load, mou
 
   const { composeEntries, createRuntimeResolution, loadProfileDirectory, PluginPackages, prepareProfileEntries } = load('dsh-app-boot');
   const { stringifyEntryYaml } = load('cordis-plugin-include');
-  const { createScope } = load('dsh-scope');
+  const { createScope, bindScopeParent } = load('dsh-scope');
+  const { ToolStep } = load('dsh-tools/pipeline');
   const profile = loadProfileDirectory(process.env.DSH_PROFILE, profileDir, anchor);
   assert.deepEqual(profile.skippedBundles, []);
   assert.deepEqual(profile.layers.map(layer => layer.packageName), layers);
@@ -34,8 +38,8 @@ await withHost('host-compose', async ({ ctx, home, profileDir, anchor, load, mou
   const patches = profile.layers.map(layer => layer.patches);
   const baseline = composeEntries(patches.slice(0, stock.length));
   const combined = composeEntries(patches);
-  const sameRows = combined.filter(row => row.id !== addedId);
-  assert.equal(combined.length, baseline.length + 1);
+  const sameRows = combined.filter(row => row.id !== addedId && row.id !== taskId);
+  assert.equal(combined.length, baseline.length + 2);
   assert.equal(stringifyEntryYaml(sameRows), stringifyEntryYaml(baseline), 'all stock rows must remain unchanged');
   const row = id => {
     const found = combined.find(entry => entry.id === id);
@@ -45,6 +49,10 @@ await withHost('host-compose', async ({ ctx, home, profileDir, anchor, load, mou
   const registry = row('agent-preset-registry');
   const standard = row(`preset-${defaultMode}`);
   const toolbox = row(addedId);
+  const task = row(taskId);
+  assert.equal(task.config.name, '任务工作 / Task work');
+  assert.deepEqual(task.config.plugins, toolbox.config.plugins.map(plugin => plugin.id === 'toolbox'
+    ? { ...plugin, config: { acquisitionMode: 'work' } } : plugin));
   assert.equal(registry.config.default, defaultMode);
 
   ctx.baseUrl = baseUrl;
@@ -66,7 +74,7 @@ await withHost('host-compose', async ({ ctx, home, profileDir, anchor, load, mou
   // server, credentials, connector, provider, or existing user profile.
   await mount([
     'dsh-session-data-persisted', 'dsh-session-store', 'dsh-session-projection',
-    'dsh-agent', 'dsh-llm', 'dsh-system-prompt', 'dsh-tools', 'dsh-tool-registry-native',
+    'dsh-agent', 'dsh-llm', 'dsh-system-prompt', 'dsh-tools', 'dsh-tool-registry-native', 'dsh-agent-loop',
     ['dsh-working-directory', { defaultDirectory: home }], 'dsh-sandbox-policy',
     ['dsh-fs-local', { cwd: home }], 'dsh-skill', 'dsh-user-questions', 'dsh-subprocess-local',
     'dsh-sandbox-local', 'dsh-pwsh-sandbox', 'dsh-shell-env', 'dsh-jobs-local', 'dsh-commands',
@@ -101,23 +109,59 @@ await withHost('host-compose', async ({ ctx, home, profileDir, anchor, load, mou
         : row),
     },
   };
-  await addEntries([toolboxWithWorkflowProbe]);
+  await addEntries([toolboxWithWorkflowProbe, task]);
   const { presets } = await ctx.agentPresets.remoteExportList();
   assert.deepEqual(presets.filter(entry => entry.isDefault).map(entry => entry.id), [defaultMode]);
-  const listed = presets.find(entry => entry.id === mode);
-  assert.ok(listed);
-  assert.equal(listed.isDefault, false);
-  assert.equal(listed.broken, undefined);
+  for (const id of [mode, taskMode]) {
+    const listed = presets.find(entry => entry.id === id);
+    assert.ok(listed);
+    assert.equal(listed.isDefault, false);
+    assert.equal(listed.broken, undefined);
+  }
 
   const after = await visible(defaultMode);
   const toolboxTools = await visible(mode, mode);
+  const workTools = await visible(taskMode, taskMode);
   assert.deepEqual(after, before);
   assert.ok(after.includes('read') && after.includes('glob'));
   assert.ok(toolboxTools.includes('read') && !toolboxTools.includes('glob'));
   assert.equal(toolboxTools.includes('workflow'), after.includes('workflow'), 'legacy workflow is kept exactly when the stock host exposes it');
   for (const name of controls) {
-    assert.ok(!ctx.tools.get(name) && !after.includes(name) && toolboxTools.includes(name));
+    assert.ok(!ctx.tools.get(name) && !after.includes(name) && toolboxTools.includes(name) && workTools.includes(name));
   }
+  assert.ok(!after.includes('toolbox_manage') && !toolboxTools.includes('toolbox_manage'));
+  assert.ok(workTools.includes('toolbox_manage') && !workTools.includes('job_list'));
+
+  // Actually dispatch a native, read-only tool through the shipped composition.
+  const key = {}, scope = createScope(ctx, key);
+  await ctx.agentPresets.mount(scope.ctx, taskMode);
+  const handle = await ctx.agents.create({ sessionId: 'composed-work', meta: { cwd: home },
+    setup(_, agent) { bindScopeParent(agent, key); } });
+  try {
+    const { agent } = handle;
+    const step = () => ToolStep.capture(ctx.tools, agent);
+    let seq = 0;
+    async function call(name, args) {
+      const { results } = await ctx.tools.execute({ agent, toolStep: step(), signal: AbortSignal.timeout(3000),
+        calls: [{ type: 'tool-call', id: `composed-${++seq}`, name, arguments: JSON.stringify(args) }] });
+      assert.equal(results[0].result.isError, false, name);
+      return results[0].result.value;
+    }
+    agent.session.append('turn/start', { turn: 1 });
+    const original = ctx.tools.getRegistration('job_list', agent);
+    assert.ok(original && !step().declares(original));
+    assert.deepEqual((await call('toolbox_use', { names: ['job_list'] })).task.names, ['job_list']);
+    assert.ok(step().declares(original));
+    agent.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } });
+    agent.session.append('turn/start', { turn: 2 });
+    assert.ok(step().declares(original));
+    await call('job_list', {});
+    assert.deepEqual((await call('toolbox_manage', { action: 'finish' })).changed, ['job_list']);
+    assert.ok(!step().declares(original));
+    agent.session.append('turn/end', { turn: 2, reason: { kind: 'completed' } });
+  } finally { await handle.dispose(); await scope.dispose(); }
+  await mount([['dsh-timeline', { reportsEnabled: false }]]);
+  console.log(JSON.stringify(await checkWork({ ctx, load, home })));
   assert.ok(!ctx.get('webServer'));
-  return `${baseline.length} stock rows unchanged; ${mode} mounted without changing the default; ${toolboxTools.includes('workflow') ? 'legacy workflow kept' : 'no legacy workflow'}; en/zh metadata and icon resolved`;
+  return `${baseline.length} stock rows unchanged; ${mode} & ${taskMode}, original default; ${toolboxTools.includes('workflow') ? 'legacy workflow kept' : 'no legacy workflow'}; en/zh metadata and icon; native job_list across turns and finish`;
 });

@@ -8,6 +8,12 @@ const MAX_SUMMARY = 115;
 // These are capability words, not a list of plugins. Aliases only connect a
 // query to words that are also present in the caller's supplied definitions.
 const TOPICS = {
+  taskList: 'task list|task checklist|任务清单|任務清單|任务列表|任務列表|待办事项|待辦事項',
+  hierarchy: 'task tree|task hierarchy|project tree|task outline|任务树|任務樹|任务层级|任務層級|项目树|項目樹',
+  planning: 'task tree|task list|task plan|work plan|selected plan|task management|project plan|task progress|goal progress|current goal|任务树|任務樹|任务清单|任務清單|任务管理|工作计划|工作計劃|任务计划|剩余任务|剩餘任務|任务进度|任務進度|待办事项|待辦事項',
+  timeline: 'timeline|time line|时间线|時間線|时间轴|時間軸',
+  progress: 'progress|unfinished|what remains|remaining work|what is left|进度|進度|未完成|剩余任务|剩餘任務',
+  command: 'powershell|shell command|command line|command prompt|shell script|terminal command|命令行|命令提示符|执行命令|执行指令|运行命令|執行命令|终端命令|終端命令|运行脚本',
   file: 'file|filename|filesystem|directory|folder|glob pattern|文件|文件名|文件系统|档案|檔案|目录|目錄|文件夹',
   spreadsheet: 'spreadsheet|excel|xlsx|xls|ods|worksheet|workbook|电子表格|電子表格|工作表|工作簿|表格|读表|写表',
   document: 'document|word document|docx|文档|文檔|文书|文書',
@@ -31,10 +37,11 @@ const TOPICS = {
 };
 
 const ACTIONS = {
+  remove: 'delete|deleting|remove|purge|erase|删除|刪除|移除|清除',
   search: 'search|searching|find|finding|finder|lookup|look up|locate|locating|grep|glob|query|research|researching|查找|查詢|查询|搜索|搜尋|搜寻|查资料|搜资料|找资料|查网页|搜网页|查網頁|查网站|上网查|搜文件|找文件|查文件|找本地文件|检索|檢索|定位',
   fetch: 'fetch|fetching|retrieve|download|downloaded|open url|crawl|scrape|抓取|爬取|获取网页|打开网页|開啟網頁|下载|下載',
   read: 'read|reader|reading|load workbook|inspect contents|读取|讀取|读写|讀寫|读表|讀表|读文件|查看内容|打开表格',
-  write: 'write|writer|writing|edit|editing|editor|modify|update|save|populate|写入|寫入|读写|讀寫|写表|寫表|写文件|改表|保存|修改|编辑|編輯|填表',
+  write: 'write|writer|writing|edit|editing|editor|modify|update|save|populate|写入|寫入|读写|讀寫|写表|寫表|写文件|改表|保存|更新|修改|编辑|編輯|填表',
   create: 'create|creating|creation|generate|generator|generating|generation|synthesize|synthesise|synthesis|compose|composing|composition|render|rendering|draw|plot|visualize|绘图|繪圖|画图|畫圖|制图|出图|生图|配乐|配樂|编曲|編曲|作曲|写歌|谱曲|加背景音乐|配背景音乐|创建|創建|生成|合成|制作|製作|绘制',
   extract: 'extract|extraction|extracting|pull out|clip out|clip the|提取|抽取|擷取|拆出|抽出|截取',
   convert: 'convert|conversion|transcode|转换|轉換|转码|轉碼|改格式',
@@ -52,6 +59,7 @@ const MODIFIERS = {
 const MODIFIER_WEIGHTS = {local: 4, batch: 10, admin: 2};
 
 const BROADER_THAN = {
+  planning: ['hierarchy', 'taskList'],
   file: ['spreadsheet', 'document', 'pdf', 'slides', 'archive'],
   document: ['spreadsheet', 'pdf', 'slides'],
   video: ['storyboard', 'captions', 'transcript', 'music'],
@@ -62,6 +70,10 @@ const BROADER_THAN = {
 // Some capabilities are expressed as a relation, e.g. "Turn a video into a
 // storyboard" or "Generate new hand-drawn images", not a fixed phrase.
 const topicPatterns = {
+  hierarchy: /\b(?:tree|hierarchy) of (?:project )?task\b/u,
+  taskList: /\blist (?:of |all |shared |current )?task\b(?! (?:tree|progress|hierarchy)\b)/u,
+  planning: /(?:任务|任務|目标|目標|待办|待辦)\s*的?\s*(?:完成)?(?:进度|進度)|\b(?:progress (?:of|for|on) (?:the |current |all ){0,2}(?:task|goal|plan)|task.{0,26} in (?:one|a|the) tree|(?:read|update|track|manage) (?:[a-z]+ ){0,3}(?:plan|task|goal))\b/u,
+  command: /\b(?:run|execute|invoke) (?:[a-z]+ ){0,3}(?:command|shell)\b/u,
   drawing: /\b(?:generate|synthesize|draw|illustrate|create) (?:[a-z]+ ){0,5}(?:image|picture|illustration)\b/u,
 };
 const actionPatterns = {
@@ -110,8 +122,14 @@ function compile(entries, patterns = {}) {
 }
 
 const topicVocabulary = compile(TOPICS, topicPatterns);
+const facets = new Set(['taskList', 'progress', 'hierarchy']);
+const isDomain = id => !facets.has(id) && id !== 'planning' && id !== 'timeline';
+const transfers = compile({download: 'download|下载|下載', upload: 'upload|上传|上傳'});
+const jobDomains = [...topicVocabulary.filter(c => isDomain(c.id)), ...transfers];
 const actionVocabulary = compile(ACTIONS, actionPatterns);
 const modifierVocabulary = compile(MODIFIERS);
+const mutations = actionVocabulary.filter(({id}) => ['write', 'remove'].includes(id));
+const progressVocabulary = topicVocabulary.find(({id}) => id === 'progress');
 const adminVocabulary = modifierVocabulary.find(({id}) => id === 'admin');
 const knownWords = new Set([...topicVocabulary, ...actionVocabulary, ...modifierVocabulary]
   .flatMap(({aliases}) => aliases.flatMap((alias) => alias.words.split(' '))));
@@ -208,7 +226,9 @@ function scoreDefinition(name, description, wanted) {
   const leaf = name.split('__').filter(Boolean).at(-1) ?? name;
   const text = {
     name: index(words(leaf)),
-    lead: index(words(prefix(leadSentence(description), 360))),
+    // References to another snake_case entry are not claims about this entry.
+    // The unaltered body still participates in weaker literal matching.
+    lead: index(words(prefix(leadSentence(description), 360).replace(/\b[a-z0-9]+(?:_+[a-z0-9]+)+\b/giu, ' '))),
     body: index(words(description)),
   };
   const concepts = (items) => items.map((concept) => evidence(text, (field) => hasConcept(field, concept)));
@@ -219,10 +239,22 @@ function scoreDefinition(name, description, wanted) {
 
   const primaryTopic = Math.max(0, ...topics);
   const primaryAction = Math.max(0, ...actions);
+  // A broad match (or a shared timeline) cannot substitute for the requested
+  // operation. A progress indicator also needs its subject in the name or lead.
+  if (wanted.focus.some(i => topics[i] < 4)) return 0;
+  if (wanted.subject.length && !wanted.subject.some(i => topics[i] >= 4)) return 0;
   if (topics.length > 0 && primaryTopic < 4) return 0;
   if (actions.length > 0 && primaryAction < (topics.length > 0 ? 1 : 4)) return 0;
 
-  if (topics.length > 0 && !wanted.admin && hasConcept(text.name, adminVocabulary)) return 0;
+  // An update/delete tool may have a perfect noun match. Do not rank it as
+  // an answer to a state inquiry solely because of its name.
+  if (wanted.inquiry) {
+    const verb = index(text.lead.trim().split(' ', 3));
+    if (mutations.some(c => hasConcept(text.name, c) || hasConcept(verb, c))) return 0;
+  }
+  if (topics.length > 0 && !wanted.admin && hasConcept(text.name, adminVocabulary)
+    && !(wanted.progress && hasConcept(text.lead, progressVocabulary)
+      && !hasConcept(text.name.replace(/\bstatus\b|狀態|状态/gu, ' '), adminVocabulary))) return 0;
 
   // Don't let a vague verb such as "read" drown out an unseen subject. A
   // description can supply a literal match for an unknown third-party tool.
@@ -239,12 +271,59 @@ function scoreDefinition(name, description, wanted) {
   // An explicitly requested batch capability outweighs a name-only bonus on
   // the topic and operation; it cannot turn unrelated batch tools into hits.
   const modifierScore = modifiers.reduce((total, value, i) => total + value * MODIFIER_WEIGHTS[wanted.modifiers[i].id], 0);
-  return primaryTopic * 8 + sum(topics) * 2 + sum(actions) * 5 + modifierScore + sum(literals)
+  const score = primaryTopic * 8 + sum(topics) * 2 + sum(actions) * 5 + modifierScore + sum(literals)
     + sum(literalHits.map((i) => literals[i])) * 3;
+  // A narrower job stays discoverable, but its repeated words cannot oust
+  // a general progress reader when no such specialization was requested.
+  const narrower = wanted.generalProgress && jobDomains.some(c => hasConcept(text.name, c) || hasConcept(text.lead, c));
+  return {score, narrower};
 }
 
 function boundedInteger(value, fallback, min, max) {
   return Number.isFinite(value) ? Math.max(min, Math.min(max, Math.trunc(value))) : fallback;
+}
+
+// Names come from a single fresh snapshot, never a permanent plugin list.
+// One ordinary verb next to a noun (e.g. "read passport") is not a list.
+function resolveList(input, inventory) {
+  const parts = input.split(/[\s,，、;；]+/u).filter(Boolean)
+    .map(token => token.replace(/^([`'"])(.+)\1$/u, '$2'));
+  if (parts.length < 2) return;
+  const folded = new Map();
+  for (const name of inventory.keys()) {
+    const key = name.normalize('NFKC').toLowerCase();
+    const group = folded.get(key) ?? [];
+    group.push(name);
+    folded.set(key, group);
+  }
+  const found = new Set();
+  const missing = [];
+  for (const token of parts) {
+    const group = inventory.has(token) ? [token] : folded.get(token.normalize('NFKC').toLowerCase());
+    if (!group) { missing.push(token); continue; }
+    for (const name of group.slice().sort()) found.add(name);
+  }
+  if (!found.size) return;
+  if (missing.length) {
+    // Punctuation inside an unknown noun does not make a verb a tool list.
+    const groups = input.split(/[,，、;；]/u);
+    const list = groups.length > 1 && groups.every(group => !/\s/u.test(group.trim()));
+    const marked = /`/u.test(input) || [...found].some(name => /[_:]/u.test(name));
+    if (!list && !marked) {
+      if (found.size < 2 || missing.length * 3 > parts.length) return;
+      const subject = index(words(missing.join(' ')));
+      if (topicVocabulary.some(concept => hasConcept(subject, concept))) return;
+    }
+  }
+  return [...found].map(name => inventory.get(name));
+}
+
+function page(ranked, start, size) {
+  const end = start + size;
+  return {
+    matches: ranked.slice(start, end).map(({name, description}) => ({name, summary: summarize(description)})),
+    nextOffset: end < ranked.length ? end : null,
+  };
 }
 
 /** Search a fresh, already-visible iterable of real ToolDefinitions. Pure; never invokes a tool. */
@@ -258,6 +337,21 @@ export function searchCatalog(definitions, query = '', {limit = DEFAULT_LIMIT, o
   const input = prefix(query, MAX_QUERY).trim();
   const browse = !input && query.length <= MAX_QUERY;
   const exact = input.replace(/^(?:`([^`]*)`|"([^"]*)"|'([^']*)')$/u, '$1$2$3').trim();
+  const inventory = new Map();
+  for (const definition of definitions) {
+    if (definition === null || typeof definition !== 'object') continue;
+    const name = definition.name;
+    if (typeof name !== 'string' || name.length > 128 || !/[\p{L}\p{N}]/u.test(name) || /[\s\p{C}]/u.test(name)
+      || inventory.has(name)) continue;
+    inventory.set(name, {name, description: descriptionProse(definition.description)});
+  }
+  if (browse) {
+    const byName = [...inventory.keys()].sort().map(name => inventory.get(name));
+    return page(byName, start, pageSize);
+  }
+  const list = inventory.has(exact) ? undefined : resolveList(input, inventory);
+  if (list) return page(list, start, pageSize);
+
   const normalized = prefix(exact.normalize('NFKC'), MAX_QUERY);
   const folded = normalized.toLowerCase();
   const tokens = words(normalized);
@@ -266,9 +360,23 @@ export function searchCatalog(definitions, query = '', {limit = DEFAULT_LIMIT, o
   const topicIds = new Set(detectedTopics.map(({id}) => id));
   const modifiers = modifierVocabulary.filter((concept) => hasConcept(queryText, concept));
   const terms = lexicalTerms(tokens);
+  const topics = detectedTopics.filter(({id}) => !BROADER_THAN[id]?.some(child => topicIds.has(child)));
+  const progress = topicIds.has('progress');
+  if (progress) topics.push(...transfers.filter(c => hasConcept(queryText, c)));
+  const focus = topics.flatMap(({id}, i) => facets.has(id) ? [i] : []);
+  // A named domain is more specific than the word “task” in a job title.
+  const domains = topics.flatMap(({id}, i) => isDomain(id) ? [i] : []);
+  const subject = !progress ? [] : domains.length ? domains
+    : topics.flatMap(({id}, i) => id === 'planning' ? [i] : []);
+  // Inquiries about a plan/state do not imply a search engine. Strip only
+  // the ambiguous verb: explicit search, update, export etc. remain actions.
+  const inquiry = progress || (focus.length > 0 && domains.length === 0);
+  const actionText = inquiry ? queryText.replace(/查[询詢]|[读讀]取|\b(?:query|read)\b/gu, ' ') : queryText;
+  const actions = actionVocabulary.filter(concept => hasConcept(actionText, concept));
   const wanted = {
-    topics: detectedTopics.filter(({id}) => !BROADER_THAN[id]?.some((child) => topicIds.has(child))),
-    actions: actionVocabulary.filter((concept) => hasConcept(queryText, concept)),
+    topics, focus, subject, actions, progress,
+    generalProgress: progress && !domains.length,
+    inquiry: inquiry && !actions.length,
     modifiers,
     admin: modifiers.some(({id}) => id === 'admin'),
     terms,
@@ -276,24 +384,13 @@ export function searchCatalog(definitions, query = '', {limit = DEFAULT_LIMIT, o
   };
   const semantic = [wanted.topics, wanted.actions, modifiers, terms].some((items) => items.length > 0);
 
-  const seen = new Set();
   const ranked = [];
-  for (const definition of definitions) {
-    if (definition === null || typeof definition !== 'object') continue;
-    const name = definition.name;
-    if (typeof name !== 'string' || name.length > 256 || !/[\p{L}\p{N}]/u.test(name) || /[\s\p{Cc}\p{Cf}\p{Cs}]/u.test(name)
-      || seen.has(name)) continue;
-    seen.add(name);
-    const description = descriptionProse(definition.description);
+  for (const {name, description} of inventory.values()) {
     const exactness = exact === name ? 2 : folded === name.normalize('NFKC').toLowerCase() ? 1 : 0;
-    const score = browse || exactness || !semantic ? 0 : scoreDefinition(name, description, wanted);
-    if (browse || exactness || score > 0) ranked.push({name, description, exactness, score});
+    const match = exactness ? {score:0, narrower:false} : semantic && scoreDefinition(name, description, wanted);
+    if (match) ranked.push({name, description, exactness, ...match});
   }
 
-  ranked.sort((a, b) => b.exactness - a.exactness || b.score - a.score || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  const end = start + pageSize;
-  return {
-    matches: ranked.slice(start, end).map(({name, description}) => ({name, summary: summarize(description)})),
-    nextOffset: end < ranked.length ? end : null,
-  };
+  ranked.sort((a, b) => b.exactness - a.exactness || Number(a.narrower) - Number(b.narrower) || b.score - a.score || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  return page(ranked, start, pageSize);
 }

@@ -1,0 +1,28 @@
+{
+  "date": "2026-12-28",
+  "host": "DSH Desktop 0.4.0-rc.1 (Windows)",
+  "package": "@local/dsh-toolbox",
+  "version": "0.2.0",
+  "preset": "toolbox-task",
+  "scope": "in-memory agent in the running desktop; scripted; no model call",
+  "script": "test/check-work.mjs",
+  "scriptSha256": "738880d05535d45fc7e844c22c6c3ddece6a54af8d78256d192258b938eba322",
+  "zipSha256": "8e9621f0f702cf2855c1033349402c8861df75da983ddd8d235c82032809755a",
+  "check": {
+    "searchable": 147,
+    "pages": 19,
+    "ranks": {
+      "任务树": 1,
+      "查任务进度": 1,
+      "查询任务进度": 1,
+      "task tree": 1,
+      "task progress": 1
+    },
+    "orderedBatches": 2,
+    "calls": 31,
+    "acquisitions": 1,
+    "reads": 2,
+    "released": 1,
+    "retained": 0
+  }
+}

@@ -1,0 +1,177 @@
+{
+  "kind": "limited live check",
+  "configFacts": {
+    "api": "openai-responses",
+    "routeFlag": "unset",
+    "modelFlag": "unset",
+    "effective": false
+  },
+  "started": "2026-12-28T08:51:13.615Z",
+  "dsh": "0.4.0-rc.1",
+  "runnerHash": "c2e4fa03396e90280faabac206980314d33b7d52a24b06fa0be3d46f556e687d",
+  "sent": 6,
+  "denied": 0,
+  "rows": [
+    {
+      "scenario": "none",
+      "variant": "baseline",
+      "httpCalls": 1,
+      "echo": {
+        "strict": true,
+        "requiredCount": 2
+      },
+      "native": "not-run",
+      "strict": "omitted",
+      "requiredCount": 0,
+      "httpStatus": 200,
+      "tokens": 3603,
+      "oneToolCall": true,
+      "keys": [
+        "group",
+        "tag"
+      ],
+      "unexpectedKeys": 0,
+      "emptyStrings": 2,
+      "nulls": 0,
+      "exact": false,
+      "requestedValuesPreserved": true,
+      "rawMatchesSDK": true
+    },
+    {
+      "scenario": "none",
+      "variant": "model-flag-on",
+      "httpCalls": 1,
+      "echo": {
+        "strict": false,
+        "requiredCount": 0
+      },
+      "native": "not-run",
+      "strict": false,
+      "requiredCount": 0,
+      "onlyChangeIsStrict": true,
+      "httpStatus": 200,
+      "tokens": 3576,
+      "oneToolCall": true,
+      "keys": [],
+      "unexpectedKeys": 0,
+      "emptyStrings": 0,
+      "nulls": 0,
+      "exact": true,
+      "requestedValuesPreserved": true,
+      "rawMatchesSDK": true
+    },
+    {
+      "scenario": "filter",
+      "variant": "baseline",
+      "httpCalls": 1,
+      "echo": {
+        "strict": true,
+        "requiredCount": 2
+      },
+      "native": "not-run",
+      "strict": "omitted",
+      "requiredCount": 0,
+      "httpStatus": 200,
+      "tokens": 3611,
+      "oneToolCall": true,
+      "keys": [
+        "group",
+        "tag"
+      ],
+      "unexpectedKeys": 0,
+      "emptyStrings": 1,
+      "nulls": 0,
+      "exact": false,
+      "requestedValuesPreserved": true,
+      "rawMatchesSDK": true
+    },
+    {
+      "scenario": "filter",
+      "variant": "model-flag-on",
+      "httpCalls": 1,
+      "echo": {
+        "strict": false,
+        "requiredCount": 0
+      },
+      "native": "not-run",
+      "strict": false,
+      "requiredCount": 0,
+      "onlyChangeIsStrict": true,
+      "httpStatus": 200,
+      "tokens": 3589,
+      "oneToolCall": true,
+      "keys": [
+        "group"
+      ],
+      "unexpectedKeys": 0,
+      "emptyStrings": 0,
+      "nulls": 0,
+      "exact": true,
+      "requestedValuesPreserved": true,
+      "rawMatchesSDK": true
+    },
+    {
+      "scenario": "native",
+      "variant": "baseline",
+      "httpCalls": 1,
+      "echo": {
+        "strict": true,
+        "requiredCount": 6
+      },
+      "native": "not-run",
+      "strict": "omitted",
+      "requiredCount": 0,
+      "httpStatus": 200,
+      "tokens": 3769,
+      "oneToolCall": true,
+      "keys": [
+        "tree",
+        "task",
+        "report",
+        "annotation",
+        "status",
+        "limit"
+      ],
+      "unexpectedKeys": 0,
+      "emptyStrings": 4,
+      "nulls": 0,
+      "exact": false,
+      "requestedValuesPreserved": true,
+      "rawMatchesSDK": true,
+      "released": true
+    },
+    {
+      "scenario": "native",
+      "variant": "model-flag-on",
+      "httpCalls": 1,
+      "echo": {
+        "strict": false,
+        "requiredCount": null
+      },
+      "native": "success",
+      "strict": false,
+      "requiredCount": 0,
+      "onlyChangeIsStrict": true,
+      "httpStatus": 200,
+      "tokens": 3759,
+      "oneToolCall": true,
+      "keys": [
+        "status",
+        "limit"
+      ],
+      "unexpectedKeys": 0,
+      "emptyStrings": 0,
+      "nulls": 0,
+      "exact": true,
+      "requestedValuesPreserved": true,
+      "rawMatchesSDK": true,
+      "released": true
+    }
+  ],
+  "maxRequests": 6,
+  "retries": 0,
+  "realSettingsEdited": false,
+  "completedPairs": true,
+  "transportCalls": 6,
+  "ended": "2026-12-28T08:51:29.989Z"
+}

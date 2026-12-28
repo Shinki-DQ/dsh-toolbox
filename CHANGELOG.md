@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+- 新版入口标为 **任务工作（按需工具箱最新版） / Task work**，原「按需工具箱 / Toolbox」仍按轮借用。只改显示和指引，不改变默认模式、预设 ID、工具行为或权限。
+- Choose **Task work** for the latest On-demand toolbox mode. The original **Toolbox** entry still borrows tools for one turn. Labels and guidance only; no changes to preset IDs, defaults, behavior or permissions.
+
 ## 0.2.0
 
 - Add an opt-in **任务工作 / Task work** preset with bounded per-agent retention, temporary loans, status, named return and finish. Keep the original **按需工具箱 / Toolbox** preset and its four actions. No new default, automatic migration or permissions.

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "On-demand toolbox",
-    "description": "Before the first message, choose Toolbox for temporary use or Task work to reuse tools across follow-ups in the composer mode menu. Discovery can add steps. Permissions and the default mode stay unchanged."
+    "description": "Choose Task work for the new Toolbox mode. In a new session, open the mode menu before your first message. Task work reuses tools across follow-ups; Toolbox borrows them for one turn. Discovery can add steps. Permissions and the default mode stay unchanged."
   }
 }

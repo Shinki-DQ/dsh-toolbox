@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-toolbox",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "description": "Two opt-in DeepSeek Harness presets for on-demand tool discovery and reuse across follow-ups.",

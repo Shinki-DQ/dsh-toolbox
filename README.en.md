@@ -2,12 +2,16 @@
 
 [简体中文](README.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
 
+**For the latest On-demand toolbox mode, choose Task work.**
+
+Start a new session and open the mode menu before sending your first message. The plugin is called On-demand toolbox (按需工具箱), but the menu entry **Toolbox** is the original, per-turn mode.
+
 Two opt-in modes for [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness). Start with a few basic tools and find the rest when needed. Ask for work normally; no tool names required. Installation does not switch sessions, change the default, grant permissions or edit model settings.
 
 | Choose in a new session | Best for | On a follow-up |
 | --- | --- | --- |
+| **任务工作（按需工具箱最新版） / Task work** | Iterating on one task | Keep selected tools available until release or idle expiry |
 | **按需工具箱 / Toolbox** | One-off requests; the original mode | Borrow again unless explicitly prepared |
-| **任务工作 / Task work** | Iterating on one task | Keep selected tools available until release or idle expiry |
 
 **Optional tool fields keep turning into empty strings?** See the [Responses comparison and standalone probe](https://github.com/Shinki-DQ/dsh-toolbox/tree/v0.2.0/repro), [experiment history and counterexamples](https://github.com/Shinki-DQ/dsh-toolbox/tree/v0.2.0/docs/history) and [release verification](https://github.com/Shinki-DQ/dsh-toolbox/blob/v0.2.0/docs/verification.md). The tested custom Responses route treated an omitted `strict` differently from explicit `strict: false`. This is not a universal setting or a fix shipped by the plugin.
 
@@ -19,7 +23,7 @@ Check About in DSH Desktop or run `dsh --version`. The manifest retains **DSH `0
 
 1. Download and extract `dsh-toolbox-*.zip` from the [release page](https://github.com/Shinki-DQ/dsh-toolbox/releases/latest).
 2. Choose **Plugins → Add plugin** and enter the absolute path of the folder that directly contains `package.json`. Install and enable it. Keep that folder if you install from a local directory.
-3. Start a new session. **Before sending the first message**, open the composer mode menu, choose **任务工作 / Task work** or **按需工具箱 / Toolbox** and check the label. If a trial bundle is also installed, choose the entry without “trial”.
+3. Start a new session. **Before sending the first message**, open the composer mode menu and choose **任务工作（按需工具箱最新版） / Task work**. If you only see an icon, reopen the menu to check that **Task work** is selected, not a trial entry. In v0.2.0 this same mode was called **任务工作 / Task work**.
 
 ### Windows command line (optional)
 
@@ -31,7 +35,7 @@ $dsh = Join-Path $env:LOCALAPPDATA 'Programs/DeepSeek Harness/resources/runtime/
 & $dsh plugin --profile desktop add 'git+https://github.com/Shinki-DQ/dsh-toolbox.git#semver:*'
 ```
 
-This follows stable Git tags; it does not choose a tag based on your DSH version. Check the [release notes](https://github.com/Shinki-DQ/dsh-toolbox/releases/latest) before updating. To pin this release, use `#v0.2.0` instead of `#semver:*`. For a tag-tracking installation, quit DSH and run:
+This follows stable Git tags; it does not choose a tag based on your DSH version. Check the [release notes](https://github.com/Shinki-DQ/dsh-toolbox/releases/latest) before updating. To pin this release, use `#v0.2.1` instead of `#semver:*`. For a tag-tracking installation, quit DSH and run:
 
 ```powershell
 & $dsh plugin --profile desktop update '@local/dsh-toolbox'
@@ -56,7 +60,7 @@ In **Task work** try: “Find the Markdown files that mention ‘pending review�
 
 ## Development
 
-Run from the [source tree](https://github.com/Shinki-DQ/dsh-toolbox/tree/v0.2.0), not the runtime ZIP. Node.js ≥24.9 only; no installation, account or network needed:
+Run from the [source tree](https://github.com/Shinki-DQ/dsh-toolbox/tree/v0.2.1), not the runtime ZIP. Node.js ≥24.9 only; no installation, account or network needed:
 
 ```sh
 node docs/history/verify.mjs

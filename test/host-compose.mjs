@@ -11,6 +11,8 @@ const defaultMode = 'standard';
 const addedId = `preset-${mode}`;
 const taskMode = 'toolbox-task';
 const taskId = `preset-${taskMode}`;
+const taskLabel = '任务工作（按需工具箱最新版） / Task work';
+const originalLabel = '按需工具箱 / Toolbox';
 const controls = ['toolbox_search', 'toolbox_use'];
 
 await withHost('host-compose', async ({ ctx, home, profileDir, anchor, load, mount }) => {
@@ -50,7 +52,8 @@ await withHost('host-compose', async ({ ctx, home, profileDir, anchor, load, mou
   const standard = row(`preset-${defaultMode}`);
   const toolbox = row(addedId);
   const task = row(taskId);
-  assert.equal(task.config.name, '任务工作 / Task work');
+  assert.equal(task.config.name, taskLabel);
+  assert.equal(toolbox.config.name, originalLabel);
   assert.deepEqual(task.config.plugins, toolbox.config.plugins.map(plugin => plugin.id === 'toolbox'
     ? { ...plugin, config: { acquisitionMode: 'work' } } : plugin));
   assert.equal(registry.config.default, defaultMode);
@@ -67,7 +70,8 @@ await withHost('host-compose', async ({ ctx, home, profileDir, anchor, load, mou
   const meta = ctx.pluginPackages.metaOf(bundle, baseUrl);
   assert.equal(meta?.error, undefined);
   assert.deepEqual({ en: meta?.title?.en, zh: meta?.title?.zh }, { en: 'On-demand toolbox', zh: '按需工具箱' });
-  assert.ok(meta?.description?.en && meta?.description?.zh);
+  assert.ok(meta?.description?.zh?.includes(taskLabel.split(' / ')[0]));
+  assert.match(meta.description.en, /Task work/);
   assert.match(meta?.icon ?? '', /^data:image\/svg\+xml;base64,[a-z\d+/=]+$/iu);
 
   // Only the services used by these presets, not the full Web profile. No
@@ -115,6 +119,7 @@ await withHost('host-compose', async ({ ctx, home, profileDir, anchor, load, mou
   for (const id of [mode, taskMode]) {
     const listed = presets.find(entry => entry.id === id);
     assert.ok(listed);
+    assert.equal(listed.name, id === taskMode ? taskLabel : originalLabel);
     assert.equal(listed.isDefault, false);
     assert.equal(listed.broken, undefined);
   }

@@ -5,7 +5,7 @@
       config:
         id: toolbox-work
         name: 按需工具箱 / Toolbox
-        description: 按需查找和借用已有工具。 Find and borrow existing tools on demand.
+        description: 原模式，按轮借用工具。要在追问时接着用，请选「任务工作」。 Borrow for one turn. Choose Task work for follow-ups.
         order: 2
         plugins:
           - id: persona
@@ -135,8 +135,8 @@
       name: '@deepseek-ai/dsh-agent-preset'
       config:
         id: toolbox-task
-        name: 任务工作 / Task work
-        description: 同一任务可跨轮留用工具，结束时释放。 Reuse tools across follow-ups until finish or idle expiry.
+        name: 任务工作（按需工具箱最新版） / Task work
+        description: 按需工具箱最新版用这个。同一任务里，追问时可以接着用已选工具。 New Toolbox mode. Reuse selected tools across follow-ups.
         order: 3
         plugins:
           - id: persona

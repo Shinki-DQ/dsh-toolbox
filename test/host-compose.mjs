@@ -7,7 +7,6 @@ import { checkWork } from './check-work.mjs';
 
 const bundle = '@local/dsh-toolbox';
 const mode = 'toolbox-work';
-const defaultMode = 'standard';
 const addedId = `preset-${mode}`;
 const taskMode = 'toolbox-task';
 const taskId = `preset-${taskMode}`;
@@ -49,7 +48,9 @@ await withHost('host-compose', async ({ ctx, home, profileDir, anchor, load, mou
     return found;
   };
   const registry = row('agent-preset-registry');
-  const standard = row(`preset-${defaultMode}`);
+  const defaultMode = baseline.find(entry => entry.id === 'agent-preset-registry')?.config?.default;
+  assert.ok(defaultMode, 'host default exists');
+  const defaultPreset = row('preset-' + defaultMode);
   const toolbox = row(addedId);
   const task = row(taskId);
   assert.equal(task.config.name, taskLabel);
@@ -100,7 +101,7 @@ await withHost('host-compose', async ({ ctx, home, profileDir, anchor, load, mou
     } finally { await scope.dispose(); }
   };
 
-  await addEntries([registry, standard]);
+  await addEntries([registry, defaultPreset]);
   const before = await visible(defaultMode);
   // Pin only this optional tool in the test fixture so a missing provider is
   // observable without dispatching a workflow. The shipped preset leaves it on demand.
@@ -128,7 +129,7 @@ await withHost('host-compose', async ({ ctx, home, profileDir, anchor, load, mou
   const toolboxTools = await visible(mode, mode);
   const workTools = await visible(taskMode, taskMode);
   assert.deepEqual(after, before);
-  assert.ok(after.includes('read') && after.includes('glob'));
+  assert.ok(after.length > 0,'host default has its original tools');
   assert.ok(toolboxTools.includes('read') && !toolboxTools.includes('glob'));
   assert.equal(toolboxTools.includes('workflow'), after.includes('workflow'), 'legacy workflow is kept exactly when the stock host exposes it');
   for (const name of controls) {

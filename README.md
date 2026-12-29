@@ -17,7 +17,7 @@
 
 ## 安装
 
-先核对 DSH 版本（Desktop 的「关于」或 `dsh --version`）。安装范围沿用 **`0.3.0-rc.3`、`0.3.0-rc.4`、`0.3.0-rc.5`、`0.4.0-alpha.1`、`0.4.0-alpha.2` 和 `0.4.0-rc.1`**。本轮在 Windows Desktop `0.4.0-rc.1` 复验，未逐一重测旧版。0.3 保留 `workflow`，0.4 不加载已移除的两项旧 workflow 插件。插件无需构建，也不需要安装会议桌。
+先核对 DSH 版本（Desktop 的「关于」或 `dsh --version`）。安装范围沿用 **`0.3.0-rc.3`、`0.3.0-rc.4`、`0.3.0-rc.5`、`0.4.0-alpha.1`、`0.4.0-alpha.2`、`0.4.0-rc.1` 和 `0.4.1-alpha.1`**。本轮在 Windows Desktop `0.4.1-alpha.1` 复验，未逐一重测旧版。0.3 保留 `workflow`，0.4 不加载已移除的两项旧 workflow 插件。插件无需构建，也不需要安装会议桌。
 
 ### DSH Desktop 界面
 
@@ -35,7 +35,7 @@ $dsh = Join-Path $env:LOCALAPPDATA 'Programs/DeepSeek Harness/resources/runtime/
 & $dsh plugin --profile desktop add 'git+https://github.com/Shinki-DQ/dsh-toolbox.git#semver:*'
 ```
 
-这条命令跟踪正式 Git 标签；它不是按 DSH 版本自动为你挑包。更新前先看[发布页](https://github.com/Shinki-DQ/dsh-toolbox/releases/latest)的兼容范围。需要锁定本版时，把末尾的 `#semver:*` 换成 `#v0.2.1`。跟踪正式标签的安装可在退出 DSH 后运行：
+这条命令跟踪正式 Git 标签；它不是按 DSH 版本自动为你挑包。更新前先看[发布页](https://github.com/Shinki-DQ/dsh-toolbox/releases/latest)的兼容范围。需要锁定本版时，把末尾的 `#semver:*` 换成 `#v0.2.2`。跟踪正式标签的安装可在退出 DSH 后运行：
 
 ```powershell
 & $dsh plugin --profile desktop update '@local/dsh-toolbox'

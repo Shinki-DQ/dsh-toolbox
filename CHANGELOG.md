@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2
+
+- DSH Desktop `0.4.1-alpha.1` compatibility; retain the previously declared DSH versions.
+
 ## 0.2.1
 
 - 新版入口标为 **任务工作（按需工具箱最新版） / Task work**，原「按需工具箱 / Toolbox」仍按轮借用。只改显示和指引，不改变默认模式、预设 ID、工具行为或权限。

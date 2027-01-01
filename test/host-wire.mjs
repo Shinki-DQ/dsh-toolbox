@@ -1,11 +1,8 @@
 import assert from 'node:assert/strict';
-import {withHost} from './host-test-support.mjs';
+import {endUserTurn, fixtureKey, mountToolHost, startUserTurn, success, withHost} from './host-test-support.mjs';
 
 // Standalone, one-shot process only. No stored route, request history or credentials.
 // No real fetch reference is held. Requests end at an in-memory SSE fixture.
-globalThis.fetch = async () => {throw Error('No network')};
-const fixtureKey = 'DSH_OFFLINE_TOOL_WIRE_FAKE';
-process.env[fixtureKey] = 'not-a-real-key';
 const model = 'gpt-5.4'; // Public catalog identifier; the origin and transport are synthetic.
 const responses = 'openai-responses', chat = 'openai-completions';
 const cases = [
@@ -39,7 +36,8 @@ function sse(api) {
   return new Response(reply,{headers:{'content-type':'text/event-stream'}});
 }
 
-await withHost('wire-shape', async ({ctx, load, mount}) => {
+await withHost('wire-shape', async host => {
+  const {ctx, home, load} = host;
   let active;
   globalThis.fetch = async (input, init = {}) => {
     if (!active || active.body || String(input) !== active.url || init.method !== 'POST' || typeof init.body !== 'string') {
@@ -49,16 +47,34 @@ await withHost('wire-shape', async ({ctx, load, mount}) => {
     result.fixtureFetches++;
     return sse(active.api);
   };
-  await mount(['dsh-session-data-persisted','dsh-session-store','dsh-session-projection','dsh-agent','dsh-llm',
-    'dsh-system-prompt','dsh-tools','dsh-tool-registry-native','dsh-agent-loop',['dsh-timeline',{reportsEnabled:false}],
+  await mountToolHost(host, [['dsh-timeline',{reportsEnabled:false}],
     ['dsh-llm-pi-ai',{providers}]]);
+  const {ToolStep} = load('dsh-tools/pipeline');
   const {projectToolSchema} = load('dsh-tools');
   const def = ctx.tools.getRegistration('timeline_read');
   const snap = structuredClone(def.parameters);
   assert.deepEqual(Object.keys(snap.properties).sort(),['annotation','limit','report','status','task','tree']);
   assert.deepEqual(snap.required ?? [],[]);
-  const tools = [projectToolSchema(def,true),{name:'fixture_lookup',description:'Find a sample',parameters:{
-    type:'object',properties:{id:{type:'string'},extra:{type:'string'}},required:['id'],additionalProperties:false}}];
+  // Capture actual work declarations from an isolated Agent, rather than
+  // inferring model-visible schemas from a static test object or from discovery.
+  const toolbox = await import('../index.js');
+  const {agent} = await ctx.agents.create({sessionId:'offline-work-wire',meta:{cwd:home},
+    async setup(scope) { await scope.plugin(toolbox, {acquisitionMode:'work'}); }});
+  startUserTurn(agent, 1);
+  const step = () => ToolStep.capture(ctx.tools, agent);
+  const prior = step();
+  assert.ok(!prior.declares(def));
+  const {results} = await ctx.tools.execute({agent, toolStep:prior, signal:AbortSignal.timeout(3000),
+    calls:[{type:'tool-call', id:'wire-borrow', name:'toolbox_use', arguments:JSON.stringify({names:[def.name]})}]});
+  assert.equal(results.length, 1);
+  assert.deepEqual(success(results[0].result).task.names, [def.name]);
+  const retained = step();
+  assert.ok(retained.declares(def));
+  assert.equal(retained.declarations.find(item => item.name === def.name), def);
+  const use = retained.declarations.find(item => item.name === 'toolbox_use');
+  assert.deepEqual(use.parameters.required, ['names']);
+  assert.deepEqual(Object.keys(use.parameters.properties).sort(), ['lifetime','names']);
+  const tools = [def,use].map(item => projectToolSchema(item,true));
   const before = JSON.parse(JSON.stringify(tools));
   result.declarations = before.map(t => ({name:t.name,keys:Object.keys(t.parameters.properties),required:t.parameters.required??[]}));
   let baseline;
@@ -106,5 +122,6 @@ await withHost('wire-shape', async ({ctx, load, mount}) => {
   }
   assert.equal(result.fixtureFetches,cases.length);
   assert.equal(result.rejected,0);
-  return `matched ${cases.length} mocked HTTP bodies; zero forwarding`;
+  endUserTurn(agent, 1);
+  return `matched ${cases.length} mocked HTTP bodies with native and toolbox declarations; zero forwarding`;
 });

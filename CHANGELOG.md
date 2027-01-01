@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- 新建会话只需选 **任务工作（按需工具箱最新版） / Task work**，名称和 `toolbox-task` 不变。退役按轮模式，保留单次临时借用。旧会话的工具选择不会跨进程保留。
+- 每件工具分别计时。连续 3 个完整用户轮次没用仍可直接调用，同时满 60 分钟才自动归还。8 件满额时，新增留用优先替换最久没用的闲置项；没有可替换项则报告满额。
+- 仅支持 DSH Desktop `0.4.1-alpha.1` 和 `0.4.1-alpha.2`。更早的宿主不支持隐藏旧会话入口，适用的旧版本请固定在 `v0.2.2`。如果原默认是 `toolbox-work`，请重新选「任务工作」。
+- **Task work** keeps its name and ID. The old `toolbox-work` ID is hidden and uses the same new behavior. If it was your default, select Task work as the default again. Each tool expires after both three unused user turns and an hour of inactivity. At capacity only idle tools can be replaced. Temporary loans and explicit release remain available.
+- Requires DSH `0.4.1-alpha.1` or `0.4.1-alpha.2` for hidden presets. Pin `v0.2.2` on previously supported older hosts.
+
 ## 0.2.2
 
 - DSH Desktop `0.4.1-alpha.1` compatibility; retain the previously declared DSH versions.

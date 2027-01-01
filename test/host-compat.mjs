@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
-import {withHost} from './host-test-support.mjs';
+import {fixtureKey, withHost} from './host-test-support.mjs';
 
 // Independent profiles, same two model ids and same route. Not a live settings edit.
-globalThis.fetch = async () => { throw Error('fixture only'); };
-process.env.DSH_OFFLINE_SCOPE_ONLY = 'synthetic-test-only';
 const ids = ['test-target', 'test-neighbor'];
 const provider = 'test-compat-route', baseURL = 'https://scope.invalid/v1';
 const tool = {name:'sample_list', description:'List sample items with optional filters',
@@ -32,12 +30,15 @@ for (const phase of ['base','one-model-only','restored']) {
       matched++;
       return new Response(mock,{headers:{'content-type':'text/event-stream'}});
     };
-    const config = {api:'openai-responses',apiKeyEnv:'DSH_OFFLINE_SCOPE_ONLY',baseURL,models,retryPolicy:{mode:'normal',maxRetries:0}};
+    const config = {api:'openai-responses',apiKeyEnv:fixtureKey,baseURL,models,retryPolicy:{mode:'normal',maxRetries:0}};
     await mount(['dsh-llm',['dsh-llm-pi-ai',{providers:{[provider]:config}}]]);
+    // Reuse the very same caller-owned declaration in both models/phases;
+    // compatibility must not write a strict flag or change optional fields in it.
+    const original = structuredClone(tool);
     for (const model of ids) {
       active = {};
       let finish;
-      for await (const part of ctx.llm.stream({provider,model,tools:[structuredClone(tool)],signal:AbortSignal.timeout(6000),
+      for await (const part of ctx.llm.stream({provider,model,tools:[tool],signal:AbortSignal.timeout(6000),
         messages:[{role:'user',content:[{type:'text',text:'offline sample'}]}]})) {
         if (part.type === 'finish') finish = part.reason.kind;
       }
@@ -48,6 +49,7 @@ for (const phase of ['base','one-model-only','restored']) {
       assert.equal(Object.hasOwn(body,'max_output_tokens'),false);
       assert.equal(body.tools.length,1);
       assert.deepEqual(body.tools[0].parameters,tool.parameters);
+      assert.deepEqual(tool,original);
       if (phase === 'base') {
         assert.equal(Object.hasOwn(body.tools[0],'strict'),false);
         baseline.set(model,body);

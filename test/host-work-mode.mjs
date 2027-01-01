@@ -1,16 +1,15 @@
 import assert from 'node:assert/strict';
-import { withHost } from './host-test-support.mjs';
+import { mountToolHost, withHost } from './host-test-support.mjs';
 
-await withHost('host-work-mode', async ({ ctx, home, load, mount }) => {
+await withHost('host-work-mode', async host => {
+  const { ctx, home, load } = host;
   const { createScope, bindScopeParent } = load('dsh-scope');
   const { defineTool } = load('dsh-tools');
   const { ToolStep } = load('dsh-tools/pipeline');
-  await mount([
-    'dsh-session-data-persisted', 'dsh-session-store', 'dsh-session-projection',
-    'dsh-agent', 'dsh-llm', 'dsh-system-prompt', 'dsh-tools', 'dsh-tool-registry-native', 'dsh-agent-loop',
-  ]);
+  await mountToolHost(host);
   const [alpha, beta, temporary, excluded] = ['alpha', 'beta', 'temporary', 'excluded'].map(x => `work_fixture_${x}`);
   const executed = [];
+  let waiting;
   function fixture(name, label = name) {
     return defineTool({
       name, description: 'Read a harmless offline fixture.', host: 'independent',
@@ -18,6 +17,10 @@ await withHost('host-work-mode', async ({ ctx, home, load, mount }) => {
       output: { schema: { type: 'string' }, render: (_, value) => [{ type: 'text', text: value }] },
       async execute({ fail }) {
         executed.push(label);
+        if (waiting && name === alpha) {
+          waiting.started.resolve();
+          await waiting.release.promise;
+        }
         if (fail) throw new Error('Work fixture execute failed.');
         return label;
       },
@@ -39,8 +42,15 @@ await withHost('host-work-mode', async ({ ctx, home, load, mount }) => {
   const work = await create('work-contract-subject', workKey);
   const sibling = await create('work-contract-sibling', workKey);
   const explicit = await create('work-contract-explicit', explicitKey);
-  const start = (agent, turn) => agent.session.append('turn/start', { turn });
-  const end = (agent, turn) => agent.session.append('turn/end', { turn, reason: { kind: 'completed' } });
+  let msgId = 0;
+  const message = (agent, kind = 'user') => agent.session.append('user/message', {
+    id: `fixture-message-${++msgId}`, role: 'user', source: { kind }, content: [{ type: 'text', text: 'offline test' }],
+  }, { surfaceOp: 'append' });
+  function start(agent, turn, kind = 'user') {
+    agent.session.append('turn/start', { turn });
+    if (kind) message(agent, kind);
+  }
+  const end = (agent, turn, reason = { kind: 'completed' }) => agent.session.append('turn/end', { turn, reason });
   const step = agent => ToolStep.capture(ctx.tools, agent);
   const lookup = (snapshot, name) => snapshot.declarations.find(def => def.name === name);
   let sequence = 0;
@@ -57,6 +67,7 @@ await withHost('host-work-mode', async ({ ctx, home, load, mount }) => {
   }
   const use = (args, snapshot) => ok(work, 'toolbox_use', args, snapshot);
   const manage = (action, more = {}) => ok(work, 'toolbox_manage', { action, ...more });
+  const usage = async name => (await manage('status')).task?.usage.find(u => u.name === name);
   const legacy = (action, more = {}) => ok(explicit, 'toolbox_use', { action, ...more });
   async function invalid(name, args) {
     const result = await call(work, name, args);
@@ -94,7 +105,7 @@ await withHost('host-work-mode', async ({ ctx, home, load, mount }) => {
     return [mode, { byTool: lengths, total: Object.values(lengths).reduce((sum, length) => sum + length, 0) }];
   }));
 
-  // trial.7 control declaration sizes; not a token or cache-hit measurement.
+  // Historical control declaration character budgets, not a token or cache-hit measurement.
   assert.ok(firstDeclarations.work.total <= 1865);
   assert.ok(firstDeclarations.explicit.total <= 1855);
   const realNow = Date.now;
@@ -103,7 +114,9 @@ await withHost('host-work-mode', async ({ ctx, home, load, mount }) => {
   try {
     const first = await use({ names: [alpha, beta] }, firstWork);
     assert.deepEqual(first.task.names, [alpha, beta]);
-    assert.equal(first.task.expiresInSec, 60);
+    assert.deepEqual(first.task.idle, []);
+    assert.equal(first.task.expiresInSec, undefined, 'no whole-pool expiry');
+    assert.deepEqual((await manage('status')).task.policy, { idleAfterTurns: 3, alsoUnusedForSec: 60, capacity: 2 });
     assert.ok(first.task.id);
     await unknown(work, alpha, firstWork); // The captured acquisition step cannot dispatch a newly selected tool.
     assert.deepEqual(executed, []);
@@ -138,7 +151,7 @@ await withHost('host-work-mode', async ({ ctx, home, load, mount }) => {
 
     clock += 58_000;
     const beforeInvalid = await manage('status');
-    assert.equal(beforeInvalid.task.expiresInSec, 2);
+    assert.deepEqual(beforeInvalid.task.usage, [alpha, beta].map(name => ({ name, unusedTurns: 0, ageSec: 58 })));
     for (const args of [{ names: [alpha], action: 'keep' }, { names: [beta], task: 'old-task' },
       { action: 'task', task: 'old-task', names: [temporary] }, {}, { names: [], lifetime: 'turn' },
       { names: [alpha, beta, temporary, excluded, 'one', 'two', 'three'] }, { names: [''] },
@@ -151,21 +164,42 @@ await withHost('host-work-mode', async ({ ctx, home, load, mount }) => {
     }
     const validEdges = ['a'.repeat(128), 'a', 'b', 'c', 'd', 'e'];
     assert.deepEqual((await use({ names: validEdges, lifetime: 'turn' })).unavailable, validEdges);
-    assert.deepEqual(await manage('status'), beforeInvalid, 'invalid calls leave the pool and deadline unchanged');
+    assert.deepEqual(await manage('status'), beforeInvalid, 'invalid calls leave the pool and usage unchanged');
 
     clock += 1_000;
     const partial = await manage('return', { names: [beta, excluded] });
     assert.deepEqual(partial.changed, [beta]);
     assert.deepEqual(partial.task.names, [alpha]);
-    assert.equal(partial.task.expiresInSec, 1);
-    assert.equal((await manage('status')).task.expiresInSec, 1);
+    assert.deepEqual(await usage(alpha), { name: alpha, unusedTurns: 0, ageSec: 59 });
     hidden(work, beta, excluded);
     await unknown(work, beta);
     assert.equal(await ok(work, alpha, {}), alpha);
     clock += 2_000;
-    assert.equal((await manage('status')).task.expiresInSec, 58, 'successful original call renewed retention');
+    assert.equal((await usage(alpha)).ageSec, 2, 'successful original call renewed retention');
     assert.equal(lookup(step(work), alpha), alphaDef);
 
+    end(work, 2);
+    start(work, 3); end(work, 3, { kind: 'aborted', reason: { kind: 'user' } });
+    start(work, 4); end(work, 4, { kind: 'blocked' });
+    start(work, 5); end(work, 5, { kind: 'max-tokens' });
+    start(work, 6); end(work, 6, { kind: 'error', error: { code: 'UNKNOWN', message: 'fixture' } });
+    start(work, 7, null); end(work, 7);
+    start(work, 8, 'time-context'); end(work, 8);
+    start(work, 9);
+    assert.equal((await usage(alpha)).unusedTurns, 0, 'aborted, unsuccessful, empty and context-only turns do not count');
+    message(work); message(work, 'runtime-context');
+    for (let i = 1; i <= 20; ++i) {
+      work.session.append('step/start', { turn: 9, step: i });
+      work.session.append('step/end', { turn: 9, step: i });
+    }
+    end(work, 9); start(work, 10);
+    assert.equal((await usage(alpha)).unusedTurns, 1, 'messages and steps in one turn count once');
+    end(work, 10); start(work, 11);
+    assert.equal((await usage(alpha)).unusedTurns, 2);
+    const declarations = step(work).declarations;
+    end(work, 11); start(work, 12);
+    assert.deepEqual((await manage('status')).task.idle, [alpha]);
+    assert.deepEqual(step(work).declarations, declarations, 'becoming idle alone does not change declarations');
     clock += 57_000;
     const beforeGuard = executed.length;
     const denied = await call(work, alpha, { deny: true });
@@ -176,9 +210,11 @@ await withHost('host-work-mode', async ({ ctx, home, load, mount }) => {
     assert.equal(failed.isError, true);
     assert.match(failed.error?.message ?? '', /Work fixture execute failed/);
     assert.equal(executed.length, beforeGuard + 1, 'native execute failure is distinct from a guard denial');
-    assert.equal((await manage('status')).task.expiresInSec, 1, 'guard denial, execute failure and status do not renew');
-    clock += 2_000;
+    assert.deepEqual(await usage(alpha), { name: alpha, unusedTurns: 3, ageSec: 59 }, 'guard denial, execute failure and status do not renew');
+    const beforeExpiry = step(work);
+    clock += 1_000;
     hidden(work, alpha);
+    await unknown(work, alpha, beforeExpiry);
     await unknown(work, alpha);
     assert.equal((await manage('status')).task, undefined, 'idle work does not revive when inspected or called');
 
@@ -201,6 +237,39 @@ await withHost('host-work-mode', async ({ ctx, home, load, mount }) => {
     assert.deepEqual(empty.borrowed, []);
     const next = await use({ names: [alpha], lifetime: 'work' });
     assert.notEqual(next.task.id, restarted.task.id, 'new work after finish gets a fresh ID');
+
+    // Completion of an in-flight call belongs to its old lease, not the same
+    // native definition after a return and reacquisition during that call.
+    waiting = { started: Promise.withResolvers(), release: Promise.withResolvers() };
+    const delayed = call(work, alpha, {});
+    await Promise.race([waiting.started.promise, delayed.then(() => assert.fail('fixture never waited'))]);
+    try {
+      await manage('return', { names: [alpha] });
+      await use({ names: [alpha, beta] });
+      clock += 5_000;
+    } finally { waiting.release.resolve(); waiting = undefined; }
+    assert.equal((await delayed).isError, false);
+    assert.equal((await usage(alpha)).ageSec, 5, 'delayed result did not renew reacquired member');
+    for (let turn = 12; turn <= 15; ++turn) { end(work, turn); start(work, turn + 1); }
+    assert.deepEqual((await manage('status')).task.idle, [alpha, beta]);
+    assert.equal(await ok(work, alpha, {}), alpha, 'idle tools can be called directly');
+    assert.deepEqual((await manage('status')).task.idle, [beta]);
+    const swap = await use({ names: [excluded, temporary] });
+    assert.deepEqual(swap.evicted, [beta]);
+    assert.deepEqual(swap.unavailable, [excluded]);
+    assert.deepEqual(swap.task.names, [alpha, temporary]);
+    assert.deepEqual(swap.callHints.schemaRequired, [[temporary, []]]);
+    hidden(work, beta);
+    assert.equal(lookup(step(work), temporary), temporaryDef);
+    end(work, 16); start(work, 17);
+    clock += 3 * 3_600_000;
+    end(work, 17); start(work, 18); end(work, 18); start(work, 19);
+    assert.equal(lookup(step(work), temporary), temporaryDef, 'two unused turns plus three hours still retains');
+    await ok(work, alpha, {});
+    end(work, 19); start(work, 20);
+    hidden(work, temporary);
+    assert.equal(lookup(step(work), alpha), alphaDef);
+    assert.equal((await usage(alpha)).unusedTurns, 0);
   } finally { Date.now = realNow; }
 
   // Replacing the registration must never reveal the new definition through an old selection.
@@ -229,7 +298,44 @@ await withHost('host-work-mode', async ({ ctx, home, load, mount }) => {
   end(explicit, 1); start(explicit, 2);
   hidden(explicit, beta);
   assert.equal(lookup(step(explicit), temporary), temporaryDef, 'legacy prepare survives the turn boundary');
-  end(explicit, 2); end(work, 2); end(sibling, 1);
+  end(explicit, 2); end(work, 20); end(sibling, 1);
 
-  return `native work/explicit contract; first-declaration characters explicit=${firstDeclarations.explicit.total}, work=${firstDeclarations.work.total} (not tokens)`;
+  // Exercise the release defaults as well as the two-slot/one-minute edge
+  // fixtures above. Make the oldest idle member neither the first selected
+  // nor the first lexical name, so FIFO or an arbitrary eviction would fail.
+  const publicKey = {};
+  await createScope(ctx, publicKey).ctx.plugin(toolbox, { acquisitionMode: 'work' });
+  const defaultWork = await create('work-default-capacity', publicKey);
+  const slots = Array.from({ length: 9 }, (_, i) => `work_fixture_slot_${i}`);
+  const [next, victim] = [slots[8], slots[5]];
+  for (const name of slots) ctx.tools.register(fixture(name));
+  const keep = names => ok(defaultWork, 'toolbox_use', { names });
+  const status = () => ok(defaultWork, 'toolbox_manage', { action: 'status' });
+  clock = realNow();
+  Date.now = () => clock;
+  try {
+    start(defaultWork, 1);
+    await keep(slots.slice(0, 6));
+    clock += 1000;
+    await keep(slots.slice(6, 8));
+    for (const name of slots.slice(0, 5)) await ok(defaultWork, name, {});
+    assert.deepEqual((await status()).task.policy, { idleAfterTurns: 3, alsoUnusedForSec: 3600, capacity: 8 });
+    assert.deepEqual((await keep([next])).atCapacity, [next]);
+    for (let turn = 1; turn <= 4; turn++) {
+      end(defaultWork, turn);
+      start(defaultWork, turn + 1);
+    }
+    assert.equal((await status()).task.idle.length, 8);
+    const beforeSwap = step(defaultWork);
+    const swap = await keep([next]);
+    assert.deepEqual(swap.evicted, [victim]);
+    assert.deepEqual(swap.task.names, [...slots.slice(0, 8).filter(name => name !== victim), next]);
+    hidden(defaultWork, victim);
+    await unknown(defaultWork, victim, beforeSwap);
+    assert.equal(lookup(step(defaultWork), next)?.name, next);
+    assert.equal((await status()).task.idle.length, 7);
+    end(defaultWork, 5);
+  } finally { Date.now = realNow; }
+
+  return `per-tool expiry and oldest idle eviction at capacity eight, old-lease race, scoped legacy dispatch; first-declaration characters explicit=${firstDeclarations.explicit.total}, work=${firstDeclarations.work.total} (not tokens)`;
 });

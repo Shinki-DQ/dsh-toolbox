@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { acquisitionAdvice, argumentFeedback } from './argument-hints.js';
 import { searchCatalog } from './catalog.js';
-import { createSelections, uniqueDefinitions } from './selection.js';
+import { createSelections, uniqueDefinitions, IDLE_TURNS, IDLE_MINUTES } from './selection.js';
 
 function hostRequire() {
   const anchors = [];
@@ -39,7 +39,8 @@ export const inject = ['tools', 'agents'];
 export const Config = z.object({
   always: z.array(z.string().min(1).required()).description('Extra existing names to keep in the initial tool list.'),
   exclude: z.array(z.string().min(1).required()).description('Existing names not offered by this toolbox preset.'),
-  taskIdleMinutes: z.number().min(1).max(240).default(30).description('Task tool idle lifetime in minutes.'),
+  taskIdleTurns: z.number().min(1).max(50).default(IDLE_TURNS).description('Completed user turns without use before a tool is idle.'),
+  taskIdleMinutes: z.number().min(1).max(240).default(IDLE_MINUTES).description('Also require this many minutes since last success or first selection to auto-return an idle tool.'),
   maxTaskTools: z.number().min(1).max(24).default(8).description('Maximum retained task tools.'),
   acquisitionMode: z.union(['explicit', 'work']).default('explicit').description('explicit keeps legacy actions; work makes named acquisitions retained by default with separate lifecycle management.'),
 });
@@ -66,11 +67,13 @@ function control({ name, description, properties, required = [], run }) {
   };
 }
 
-export function apply(ctx, { always = [], exclude = [], taskIdleMinutes = 30, maxTaskTools = 8, acquisitionMode = 'explicit' } = {}) {
+export function apply(ctx, { always = [], exclude = [], taskIdleMinutes = IDLE_MINUTES,
+  taskIdleTurns = IDLE_TURNS, maxTaskTools = 8, acquisitionMode = 'explicit' } = {}) {
   if (typeof ctx.tools.setRoot !== 'function' || typeof ctx.agents.turnBoundaryOf !== 'function') {
     throw new Error('On-demand toolbox requires the DSH scoped tool registry and agent turn boundaries. Check engines.dsh.');
   }
   if (!Number.isSafeInteger(maxTaskTools) || maxTaskTools < 1 || maxTaskTools > 24
+      || !Number.isSafeInteger(taskIdleTurns) || taskIdleTurns < 1 || taskIdleTurns > 50
       || !Number.isFinite(taskIdleMinutes) || taskIdleMinutes < 1 || taskIdleMinutes > 240) {
     throw new RangeError('Invalid task retention limits.');
   }
@@ -82,12 +85,13 @@ export function apply(ctx, { always = [], exclude = [], taskIdleMinutes = 30, ma
   const permitted = name => controls.has(name) || !blocked.has(name);
   const isReady = name => pinned.has(name) && permitted(name);
   const turnOf = agent => agent?.session ? ctx.agents.turnBoundaryOf(agent.session).openTurnStartSeq : undefined;
-  const selections = createSelections({ turnOf, now: () => Date.now(), maxTaskTools, taskIdleMs: Math.round(taskIdleMinutes * 60_000) });
+  const selections = createSelections({ turnOf, now: () => Date.now(), maxTaskTools, taskIdleTurns,
+    taskIdleMs: Math.round(taskIdleMinutes * 60_000) });
   const liveEntries = viewer => base.getAll(viewer).filter(entry => permitted(entry.name));
   const visibleEntries = viewer => {
-    const checkout = selections.view(viewer);
     const live = liveEntries(viewer);
     const current = uniqueDefinitions(live);
+    const checkout = selections.view(viewer, current);
     return live.filter(entry => isReady(entry.name) || (current.get(entry.name) === entry && checkout(entry.name) === entry));
   };
   ctx.on('tools/post-execute', argumentFeedback({
@@ -96,12 +100,41 @@ export function apply(ctx, { always = [], exclude = [], taskIdleMinutes = 30, ma
       && exec.toolStep?.agent === exec.agent && exec.toolStep.declares(exec.definition)
       && base.get(exec.name, exec.agent) === exec.definition,
   }));
-  if (acquisitionMode === 'work') ctx.on('tools/result', (exec, result) => {
-    if (result.isError === false && exec.agent && exec.definition && !exec.parent
-        && permitted(exec.name) && base.get(exec.name, exec.agent) === exec.definition) {
-      selections.touch(exec.agent, exec.definition);
-    }
-  });
+  if (acquisitionMode === 'work') {
+    // Live only: keep just a boundary and a flag, never message text or historical logs.
+    const turns = new WeakMap();
+    ctx.on('session/event', (session, event) => {
+      if (event.type === 'turn/start') {
+        turns.set(session, { seq: event.seq, turn: event.data.turn, user: false });
+      } else if (event.type === 'user/message' && event.surfaceOp === 'append' && event.data.source?.kind === 'user') {
+        const open = turns.get(session);
+        if (open) open.user = true;
+      } else if (event.type === 'turn/end') {
+        const open = turns.get(session);
+        turns.delete(session);
+        if (!open?.user || open.turn !== event.data.turn || event.data.reason.kind !== 'completed') return;
+        const agent = ctx.agents.get(session.id);
+        if (agent?.session === session) selections.complete(agent, open.seq);
+      }
+    });
+
+    const pending = new WeakMap();
+    ctx.on('tools/pre-execute', (exec, next) => {
+      if (exec.agent && exec.definition && !exec.parent && !isReady(exec.name)
+          && exec.toolStep?.agent === exec.agent && exec.toolStep.declares(exec.definition)) {
+        const ticket = selections.capture(exec.agent, exec.definition);
+        if (ticket) pending.set(exec, ticket);
+      }
+      return next();
+    });
+    ctx.on('tools/result', (exec, result) => {
+      const ticket = pending.get(exec);
+      if (!ticket) return;
+      pending.delete(exec);
+      if (result.isError === false && !exec.signal.aborted && permitted(exec.name)
+          && base.get(exec.name, exec.agent) === exec.definition) selections.touch(exec.agent, ticket);
+    });
+  }
 
   ctx.tools.setRoot({
     register: base.register.bind(base),
@@ -163,11 +196,11 @@ export function apply(ctx, { always = [], exclude = [], taskIdleMinutes = 30, ma
       items: { type: 'string' }, description: 'One to six exact discovered tool names, at most 128 characters each.' };
     ctx.tools.register(control({
       name: USE,
-      description: 'Select existing native tools for the current work; call newly selected tools in a later model step. Selection does not execute tools or grant permission.',
+      description: 'Select tools for later steps. No execution or permission grant. At capacity, new work tools replace the oldest idle tools only.',
       required: ['names'],
       properties: {
         names: namesProperty,
-        lifetime: { type: 'string', enum: ['work', 'turn'], default: 'work', description: 'work (default): retain across follow-ups until finish or idle expiry. turn: borrow additional tools for this turn; tools already retained stay retained.' },
+        lifetime: { type: 'string', enum: ['work', 'turn'], default: 'work', description: `work: retain across replies. Auto-return after BOTH ${taskIdleTurns} unused user turns and ${taskIdleMinutes} min unused. turn: temporary; never downgrades retained tools.` },
       },
       run({ names, lifetime = 'work' }, exec) {
         const agent = caller(exec); exactNames(names);
@@ -176,11 +209,11 @@ export function apply(ctx, { always = [], exclude = [], taskIdleMinutes = 30, ma
     }));
     ctx.tools.register(control({
       name: MANAGE,
-      description: 'Inspect or release selections. Finish when this work is complete or before starting unrelated work.',
+      description: 'Manage tools across follow-ups. Idle tools remain callable.',
       required: ['action'],
       properties: {
-        action: { type: 'string', enum: ['finish', 'return', 'status'], description: 'finish: end this work and release all retained and temporary tools. return: release named selections. status: inspect without renewing the idle deadline.' },
-        names: { ...namesProperty, default: [], description: 'return: one to six names. finish or status: [] (or omit names). Empty names never means return all here; use finish.' },
+        action: { type: 'string', enum: ['finish', 'return', 'status'], description: 'finish: release all on request, when the whole task is clearly done or before unrelated work, not after each reply or subtask. return: release named tools. status: inspect without renewal.' },
+        names: { ...namesProperty, default: [], description: 'return: one to six names. finish or status: omit or [].' },
       },
       run({ action, names = [] }, exec) {
         const agent = caller(exec);

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { withHost } from './host-test-support.mjs';
+import { endUserTurn, mountToolHost, startUserTurn, success, withHost } from './host-test-support.mjs';
 
 const search = 'toolbox_search';
 const use = 'toolbox_use';
@@ -8,15 +8,14 @@ const privateTool = 'smoke_private_marker';
 const ready = [search, use];
 const starArgs = { pattern: 'three' };
 
-await withHost('host-tools', async ({ ctx, home, load, mount }) => {
+// The legacy per-turn protocol remains compatible when used directly by a
+// custom composition; the public picker is exercised in host-compose instead.
+await withHost('host-tools', async host => {
+  const { ctx, home, load } = host;
   const { bindScopeParent, createScope } = load('dsh-scope');
   const { defineTool } = load('dsh-tools');
   const { ToolStep } = load('dsh-tools/pipeline');
-  await mount([
-    'dsh-session-data-persisted', 'dsh-session-store', 'dsh-session-projection',
-    'dsh-agent', 'dsh-llm', 'dsh-system-prompt', 'dsh-tools',
-    'dsh-tool-registry-native', 'dsh-agent-loop',
-  ]);
+  await mountToolHost(host);
 
   const presetKey = {};
   const limitedKey = {};
@@ -53,8 +52,7 @@ await withHost('host-tools', async ({ ctx, home, load, mount }) => {
 
   // This harness supplies the turn boundaries and raw model replies. Agent,
   // Session projection, ToolStep, root lookup, and policy are all shipped DSH.
-  const start = (agent, turn) => agent.session.append('turn/start', { turn });
-  const end = (agent, turn) => agent.session.append('turn/end', { turn, reason: { kind: 'completed' } });
+  const start = startUserTurn, end = endUserTurn;
   const step = agent => ToolStep.capture(ctx.tools, agent);
   const names = snapshot => snapshot.declarations.map(tool => tool.name).sort();
   let callId = 0;
@@ -67,10 +65,6 @@ await withHost('host-tools', async ({ ctx, home, load, mount }) => {
     return results.map(({ result }) => result);
   }
   const call = async (agent, snapshot, name, args) => (await batch(agent, snapshot, [name, args]))[0];
-  const success = result => {
-    assert.notEqual(result.isError, true, JSON.stringify(result));
-    return result.value;
-  };
   const error = (result, code) => {
     assert.equal(result.isError, true, JSON.stringify(result));
     if (code) assert.equal(result.error?.info?.code ?? result.error?.code, code, JSON.stringify(result));
@@ -133,8 +127,9 @@ await withHost('host-tools', async ({ ctx, home, load, mount }) => {
   assert.deepEqual(success(await call(b, step(b), use, { action: 'status' })).prepared, []);
   assert.deepEqual(success(await call(a, prepared, use, { action: 'return' })).changed, [target]);
   error(await call(a, prepared, target, starArgs), 'UNKNOWN_TOOL');
+  assert.deepEqual(names(step(a)), ready);
   end(a, 3);
   end(b, 1);
   assert.equal(executions, 1);
-  return 'discovery, same-step rejection, next-step dispatch, guard and schema, inherited deny, per-Agent and turn isolation';
+  return 'legacy explicit discovery, same-step rejection, native dispatch, guard/schema, scoped deny, prepare and return';
 });

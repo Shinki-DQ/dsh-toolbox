@@ -1,15 +1,14 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {withHost} from './host-test-support.mjs';
+import {endUserTurn, mountToolHost, startUserTurn, success, withHost} from './host-test-support.mjs';
 import {competitors, noise} from './competition.mjs';
 
-await withHost('dynamic-catalog', async ({ctx, home, load, mount}) => {
+await withHost('dynamic-catalog', async host => {
+  const {ctx, home, load} = host;
   const {createScope, bindScopeParent} = load('dsh-scope');
   const {ToolStep} = load('dsh-tools/pipeline');
   const {defineTool, ToolArgsError} = load('dsh-tools');
-  await mount(['dsh-session-data-persisted', 'dsh-session-store', 'dsh-session-projection',
-    'dsh-agent', 'dsh-llm', 'dsh-system-prompt', 'dsh-tools', 'dsh-tool-registry-native', 'dsh-agent-loop',
-    ['dsh-timeline', {reportsEnabled: false}]]);
+  await mountToolHost(host, [['dsh-timeline', {reportsEnabled: false}]]);
   const key = {}, scoped = createScope(ctx, key);
   const names = Array.from({length: 3}, () => 'remote__tool_' + randomUUID().slice(0, 8));
   const [a,b,c] = names;
@@ -17,7 +16,7 @@ await withHost('dynamic-catalog', async ({ctx, home, load, mount}) => {
   async function create(id, parent) {
     const {agent} = await ctx.agents.create({sessionId: id, meta: {cwd: home},
       setup(_, agent) { if (parent) bindScopeParent(agent, parent); }});
-    agent.session.append('turn/start', {turn: 1});
+    startUserTurn(agent, 1);
     return agent;
   }
   const first = await create('first', key), second = await create('second', key), plain = await create('plain');
@@ -28,11 +27,7 @@ await withHost('dynamic-catalog', async ({ctx, home, load, mount}) => {
       calls: [{type: 'tool-call', id: `dynamic-${++seq}`, name, arguments: JSON.stringify(args)}]});
     return results[0].result;
   }
-  async function ok(...input) {
-    const r = await call(...input);
-    assert.equal(r.isError, false, JSON.stringify(r));
-    return r.value;
-  }
+  const ok = async (...input) => success(await call(...input));
   const search = async (query, agent = first) => (await ok(agent, 'toolbox_search', {query})).matches.map(m => m.name);
   const use = (names, agent = first) => ok(agent, 'toolbox_use', {names});
   const fixture = (name, text, required) => defineTool({
@@ -59,6 +54,7 @@ await withHost('dynamic-catalog', async ({ctx, home, load, mount}) => {
   assert.equal(executions, 0);
   const acquired = await use([a,b,c]);
   assert.deepEqual(acquired.changed, [a,b]);
+  assert.deepEqual(acquired.task.idle, []);
   assert.deepEqual(acquired.unavailable, [c]);
   assert.deepEqual(acquired.callHints?.schemaRequired, [[a,['glacier']],[b,['port']]]);
   assert.equal((await use([a])).callHints, undefined);
@@ -75,6 +71,11 @@ await withHost('dynamic-catalog', async ({ctx, home, load, mount}) => {
   assert.equal(executions, 3, 'no synthetic retry');
   assert.equal(await ok(first, a, {glacier: 'ok'}), 'ok:absent');
   assert.match((await call(first, a, wrong)).content.at(-1).text, /Empty optional/);
+  for (let turn = 1; turn <= 4; turn++) {
+    endUserTurn(first, turn);
+    startUserTurn(first, turn + 1);
+  }
+  assert.deepEqual((await ok(first, 'toolbox_manage', {action: 'status'})).task.idle, [a,b]);
   removePrivate(); remove();
   assert.deepEqual(await search(query), []);
   assert.deepEqual((await use([a,b])).unavailable, [a,b]);
@@ -84,7 +85,9 @@ await withHost('dynamic-catalog', async ({ctx, home, load, mount}) => {
   assert.deepEqual(await search('cormorant roosts'), [a]);
   assert.equal(ctx.tools.get(a, first), undefined);
   assert.equal((await call(first, a, {island: 'one'})).error.info.code, 'UNKNOWN_TOOL');
-  assert.deepEqual((await use([a])).callHints.schemaRequired, [[a,['island']]]);
+  const reacquired = await use([a]);
+  assert.deepEqual(reacquired.callHints.schemaRequired, [[a,['island']]]);
+  assert.deepEqual(reacquired.task.idle, [], 'a new registration does not inherit the old lease or its idle age');
   assert.equal((await call(first, a, {island: 'one'}, prior)).error.info.code, 'UNKNOWN_TOOL');
   assert.equal(await ok(first, a, {island: 'two'}), 'two:absent');
   assert.equal(ctx.tools.get(a, second), undefined);
@@ -119,5 +122,6 @@ await withHost('dynamic-catalog', async ({ctx, home, load, mount}) => {
   const end = await ok(first, 'toolbox_manage', {action: 'finish', names: []});
   assert.deepEqual(end.changed, [timeline]);
   assert.equal(end.task, undefined);
-  return `${seq} native calls, dynamic names and arguments, same-name replacement, scope, repeat advice and native control`;
+  endUserTurn(first, 5); endUserTurn(second, 1); endUserTurn(plain, 1);
+  return `${seq} native calls, dynamic names and arguments, replacement of an idle registration, scope, repeat advice and native control`;
 });

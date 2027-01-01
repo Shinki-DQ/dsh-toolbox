@@ -7,6 +7,33 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const bundleDir = fileURLToPath(new URL('../', import.meta.url));
+export const fixtureKey = 'DSH_TOOLBOX_TEST_DUMMY_KEY';
+
+const toolServices = [
+  'dsh-session-data-persisted', 'dsh-session-store', 'dsh-session-projection',
+  'dsh-agent', 'dsh-llm', 'dsh-system-prompt', 'dsh-tools', 'dsh-tool-registry-native', 'dsh-agent-loop',
+];
+
+export function mountToolHost({ mount }, extra = []) {
+  return mount([...toolServices, ...extra]);
+}
+
+export function success(result) {
+  assert.equal(result.isError, false, JSON.stringify(result));
+  return result.value;
+}
+
+export function startUserTurn(agent, turn) {
+  agent.session.append('turn/start', { turn });
+  agent.session.append('user/message', {
+    id: `${agent.id}-offline-${turn}`, role: 'user', source: { kind: 'user' },
+    content: [{ type: 'text', text: 'Offline host test' }],
+  }, { surfaceOp: 'append' });
+}
+
+export function endUserTurn(agent, turn) {
+  agent.session.append('turn/end', { turn, reason: { kind: 'completed' } });
+}
 
 // Use the CLI manifest, not the bundle's node_modules. A dependency of the
 // shipped base may be nested in an npm installation. On Desktop, run this
@@ -52,7 +79,7 @@ export async function withHost(label, test) {
   const prefix = `dsh-toolbox-${label}-`;
   const home = await mkdtemp(join(temp, prefix));
   const profileDir = join(home, 'profile');
-  Object.assign(process.env, {
+  const fixtureEnv = {
     DSH_INSTALL_DIR: dir,
     DSH_HOME: home,
     DSH_AGENTS_HOME: join(home, 'agents'),
@@ -61,11 +88,15 @@ export async function withHost(label, test) {
     DSH_PROFILE_DIR: profileDir,
     DSH_CACHE_DIR: join(home, 'cache'),
     DSH_TELEMETRY_DISABLED: '1',
-  });
-  globalThis.fetch = async () => { throw new Error('The toolbox smoke test is offline.'); };
+    [fixtureKey]: 'not-a-real-key',
+  };
+  const previousEnv = Object.fromEntries(Object.keys(fixtureEnv).map(key => [key, process.env[key]]));
+  const previousFetch = globalThis.fetch;
 
   let ctx;
   try {
+    Object.assign(process.env, fixtureEnv);
+    globalThis.fetch = async () => { throw new Error('The toolbox smoke test is offline.'); };
     await mkdir(profileDir);
     process.chdir(home);
     const { Context } = load('cordis');
@@ -80,13 +111,21 @@ export async function withHost(label, test) {
     const result = await test({ ctx, home, profileDir, anchor, load, mount });
     console.log(`${label} OK (DSH ${version}): ${result}`);
   } finally {
-    try { await ctx?.fiber.dispose(); }
-    finally {
-      process.chdir(cwd);
-      assert.equal(await realpath(home), home);
-      assert.equal(dirname(home), temp);
-      assert.ok(basename(home).startsWith(prefix));
-      await rm(home, { recursive: true });
+    try {
+      try { await ctx?.fiber.dispose(); }
+      finally {
+        process.chdir(cwd);
+        assert.equal(await realpath(home), home);
+        assert.equal(dirname(home), temp);
+        assert.ok(basename(home).startsWith(prefix));
+        await rm(home, { recursive: true, maxRetries: 3, retryDelay: 100 });
+      }
+    } finally {
+      globalThis.fetch = previousFetch;
+      for (const [key, value] of Object.entries(previousEnv)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
     }
   }
 }

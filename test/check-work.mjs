@@ -3,12 +3,11 @@ import { randomUUID } from 'node:crypto';
 
 // No user messages or model turns. Only the public toolbox controls and a
 // read of the new agent's own empty timeline. Do not log the inventory.
-export async function checkWork({ ctx, load, home }) {
+export async function checkWork({ ctx, load, home, mode = 'toolbox-task' }) {
   const { buildSessionHeader, checkSessionLog } = load('dsh-session');
   const { ArraySessionData } = load('dsh-session-data');
   const { ToolStep } = load('dsh-tools/pipeline');
   const id = `session-${randomUUID()}`;
-  const mode = 'toolbox-task';
   const header = buildSessionHeader(id, { cwd: home, agentPreset: mode });
   const data = new ArraySessionData(checkSessionLog(id, header, undefined, undefined, 'snapshot'), ctx.sessionData);
   const handle = await ctx.agents.createFromData(data, {
